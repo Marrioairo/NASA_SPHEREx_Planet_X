@@ -81,11 +81,27 @@ class DuckDBCandidateRepository:
     def query_candidates(self, limit: int = 20) -> List[Dict[str, Any]]:
         """Ejecuta consulta columnar ultra rápida devolviendo diccionarios de candidatos."""
         con = self.get_connection()
-        rows = con.execute("SELECT data FROM candidates LIMIT ?", [limit]).fetchall()
-        results = []
-        for row in rows:
-            val = row[0]
-            if isinstance(val, str):
-                val = json.loads(val)
-            results.append(val)
-        return results
+        cols = [c[0] for c in con.execute("DESCRIBE candidates").fetchall()]
+        
+        if "data" in cols:
+            rows = con.execute("SELECT data FROM candidates LIMIT ?", [limit]).fetchall()
+            results = []
+            for row in rows:
+                val = row[0]
+                if isinstance(val, str):
+                    val = json.loads(val)
+                results.append(val)
+            return results
+        else:
+            cursor = con.execute("SELECT * FROM candidates LIMIT ?", [limit])
+            col_names = [desc[0] for desc in cursor.description]
+            rows = cursor.fetchall()
+            results = []
+            for row in rows:
+                d = dict(zip(col_names, row))
+                if isinstance(d.get("wavelength_microns_range"), (list, tuple)):
+                    d["wavelength_microns_range"] = tuple(d["wavelength_microns_range"])
+                if isinstance(d.get("spectral_bands"), (list, tuple)):
+                    d["spectral_bands"] = list(d["spectral_bands"])
+                results.append(d)
+            return results

@@ -68,3 +68,4 @@ export const AllSkyMap: React.FC<AllSkyMapProps> = ({ candidates, selectedId, on
 };
 
 export default AllSkyMap;
+
