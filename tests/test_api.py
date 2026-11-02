@@ -1,0 +1,21 @@
+import pytest
+from app.main import health_check, get_candidates, compute_shift
+from app.schemas import SpherexCandidate
+
+def test_health_endpoint():
+    data = health_check()
+    assert data["status"] == "online"
+    assert data["bands_count"] == 102
+
+def test_candidates_endpoint_and_payload_constraint():
+    candidates = get_candidates(limit=20)
+    assert len(candidates) == 20
+    # Validar que cada candidato cumpla el contrato Pydantic y tenga 102 bandas
+    for c in candidates:
+        validated = SpherexCandidate(**c)
+        assert len(validated.spectral_bands) == 102
+
+def test_shift_endpoint():
+    data = compute_shift(ra1=180.0, dec1=0.0, ra2=180.001, dec2=0.0)
+    assert round(data["shift_arcsec"], 2) == 3.60
+    assert data["is_significant_motion"] is True
