@@ -21,3 +21,4 @@ class AstroCalculator:
     def is_significant_motion(cls, shift_arcsec: float, threshold_arcsec: float = 1.0) -> bool:
         """Determina si el objeto presenta movimiento propio medible entre épocas."""
         return shift_arcsec >= threshold_arcsec
+

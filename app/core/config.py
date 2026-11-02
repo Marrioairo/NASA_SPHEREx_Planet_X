@@ -9,3 +9,4 @@ class MissionConfig:
     DEFAULT_CANDIDATES_QUERY: int = 20
 
 config = MissionConfig()
+

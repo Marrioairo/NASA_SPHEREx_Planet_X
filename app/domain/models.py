@@ -36,3 +36,4 @@ class SpherexCandidate(BaseModel):
         if len(v) != config.SPECTRAL_BANDS_COUNT:
             raise ValueError(f"SPHEREx requiere exactamente {config.SPECTRAL_BANDS_COUNT} bandas espectrales.")
         return v
+

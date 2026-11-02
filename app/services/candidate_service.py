@@ -26,3 +26,4 @@ class CandidateService:
             raise ValueError(f"Payload crítico excedido: {payload_bytes} bytes >= {config.MAX_PAYLOAD_KB} KB")
 
         return candidates
+
