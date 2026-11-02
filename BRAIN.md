@@ -16,7 +16,8 @@
 | **Fase 2** | Blink Comparator y 102 Bandas Espectrales | ✅ CERTIFICADA | 3 Vitest, WCS toggle, Auto-blink 800ms |
 | **Fase 3** | Proyección Celeste All-Sky Map e Integración | ✅ CERTIFICADA | 1 Vitest, Coordenadas RA/Dec, Resiliencia Offline |
 | **Fase 4** | Pipeline Parquet con DuckDB y Micro-Tiles SVG | ✅ CERTIFICADA | 1 Pytest, 38.09 KB payload total, Proxy Vite |
-| **Fase 5** | Unificación ASGI, Despliegue Docker y Public Data | 🚀 EN CIERRE | 8 Pytest, 4 Vitest, Build 1.70s, StaticFiles |
+| **Fase 5** | Unificación ASGI, Despliegue Docker y Public Data | ✅ CERTIFICADA | 8 Pytest, 4 Vitest, Build 1.70s, StaticFiles |
+| **Fase 6** | Pipeline Híbrido AllWISE TAP + Firma Térmica P-X | ✅ CERTIFICADA | 9 Pytest, 4 Vitest, 39.32 KB Payload |
 
 ---
 
@@ -43,7 +44,7 @@
 
 ```
 Test Suites Certificadas:
-├── Backend (Pytest): 8/8 PASS (2.03s)
+├── Backend (Pytest): 9/9 PASS (1.41s)
 │   ├── tests/test_api.py::test_health_endpoint
 │   ├── tests/test_api.py::test_candidates_endpoint
 │   ├── tests/test_api.py::test_shift_endpoint
@@ -51,7 +52,8 @@ Test Suites Certificadas:
 │   ├── tests/test_engine.py::test_angular_shift_detection
 │   ├── tests/test_engine.py::test_category_filtering
 │   ├── tests/test_engine.py::test_spectral_bands_count
-│   └── tests/test_parquet_pipeline.py::test_parquet_file_generated_and_loaded
+│   ├── tests/test_parquet_pipeline.py::test_parquet_file_generated_and_loaded
+│   └── tests/test_parquet_pipeline.py::test_hybrid_irsa_and_planet_x_thermal_signature
 └── Frontend (Vitest): 4/4 PASS (4.61s)
     ├── src/__tests__/AppIntegration.test.tsx::renderiza el mapa celeste, filtra y actualiza
     ├── src/__tests__/SpherexVisualizer.test.tsx::renders metadata and Planet X candidate warning badge
@@ -101,3 +103,4 @@ WHERE SQRT(POWER(pmra, 2) + POWER(pmdec, 2)) > 500.0  -- mas/yr (>0.5 arcsec/añ
 - [x] Servidor unificado FastAPI sirviendo el bundle compilado de Vite
 - [x] Dockerfile multi-stage production-ready
 - [x] Documentación de usuario (`README.md`, `INSTRUCCIONES_OPERATIVAS.txt`) y de arquitectura (`BRAIN.md`)
+

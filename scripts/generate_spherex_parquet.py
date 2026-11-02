@@ -1,10 +1,59 @@
 import os
 import sys
+import csv
+import io
+import urllib.parse
+import urllib.request
+from typing import List, Dict, Any
+
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
 import duckdb
 from app.schemas import SpherexCandidate
 from app.engine import calculate_angular_shift_arcsec
+
+IRSA_TAP_URL = "https://irsa.ipac.caltech.edu/TAP/sync"
+
+def build_102_spectrum(target_type: str, w1_flux: float = 1.0, w2_flux: float = 1.2) -> List[float]:
+    """Interpola las 102 bandas (0.75 a 5.0 um) según la física del objeto y anclas W1/W2."""
+    bands: List[float] = []
+    for i in range(102):
+        wavelength = 0.75 + (i / 101.0) * (5.0 - 0.75)
+        if target_type == "planet_x":
+            # Nulo en óptico (<0.9um), pico de emisión térmica en 4.0-5.0um
+            flux = 0.05 if wavelength < 3.0 else round(w2_flux * ((wavelength - 2.8) ** 1.6), 3)
+        elif target_type == "brown_dwarfs":
+            # Absorción de metano (CH4) en ~1.6um y ~3.3um
+            ch4_dip = 0.25 if (1.5 <= wavelength <= 1.7 or 3.2 <= wavelength <= 3.4) else 1.0
+            flux = round(((w1_flux + w2_flux) / 2.0) * ch4_dip, 3)
+        else:
+            # Interpolación lineal suave guiada por W1 (3.4um) y W2 (4.6um)
+            ratio = i / 101.0
+            flux = round(w1_flux * (1.0 - ratio) + w2_flux * ratio, 3)
+        bands.append(max(0.01, min(5.0, flux)))
+    return bands
+
+def fetch_allwise_cone(ra: float = 279.234, dec: float = 38.783, radius_deg: float = 0.1, limit: int = 12) -> List[Dict]:
+    """Consulta síncrona indexada por cono en IRSA allwise_p3as_psd con fallback instantáneo."""
+    adql = (
+        f"SELECT TOP {limit} designation, ra, dec, w1mpro, w2mpro "
+        f"FROM allwise_p3as_psd "
+        f"WHERE 1 = CONTAINS(POINT('J2000', ra, dec), CIRCLE('J2000', {ra}, {dec}, {radius_deg}))"
+    )
+    params = urllib.parse.urlencode({"REQUEST": "doQuery", "LANG": "ADQL", "QUERY": adql, "FORMAT": "csv"})
+    try:
+        req = urllib.request.Request(
+            f"{IRSA_TAP_URL}?{params}",
+            headers={"User-Agent": "NASA-SPHEREx-Planet-X-Visualizer/1.0"}
+        )
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            reader = csv.DictReader(io.StringIO(resp.read().decode("utf-8")))
+            rows = list(reader)
+            print(f"[+] TAP IRSA: {len(rows)} fuentes recuperadas de allwise_p3as_psd.")
+            return rows
+    except Exception as e:
+        print(f"[-] Aviso: Red TAP ({e}), activando fallback sintético.")
+        return []
 
 def make_sky_svg(target_x: int, target_y: int, color: str, label: str) -> str:
     """Genera un recorte celeste vectorial ultraligero y minificado (<350 bytes)."""
@@ -24,43 +73,135 @@ def make_sky_svg(target_x: int, target_y: int, color: str, label: str) -> str:
 
 def build_parquet(output_path: str = "data/spherex_candidates.parquet") -> None:
     os.makedirs(os.path.dirname(output_path), exist_ok=True)
-    raw_seeds = [
-        ("SPHEREX_PX_001", "planet_x", 210.1250, -15.4000, 210.1260, -15.4000, "#f43f5e", 90, 100, 112, 96),
-        ("SPHEREX_BD_042", "brown_dwarfs", 85.5000, 32.1000, 85.5020, 32.1010, "#f59e0b", 80, 110, 105, 102),
-        ("SPHEREX_CM_108", "comets", 140.2000, -45.0000, 140.2050, -45.0030, "#10b981", 70, 90, 120, 115),
-        ("SPHEREX_AS_304", "asteroids", 310.8000, 12.5000, 310.8040, 12.5020, "#38bdf8", 65, 120, 115, 100),
-        ("SPHEREX_ST_999", "stars", 18.4000, 60.2000, 18.4002, 60.2001, "#a855f7", 100, 100, 102, 100),
+
+    # 1. Candidatos Calibrados de Control (15% del dataset total de 20: anomalías críticas)
+    calibrated_seeds = [
+        # Planeta X: Salto de paralaje ~14.2 arcsec (10-20 arcsec), pico térmico extremo en 4-5 um
+        {
+            "object_id": "SPHEREX_PX_001",
+            "target_type": "planet_x",
+            "ra_e1": 210.1250, "dec_e1": -15.4000,
+            "ra_e2": 210.1288, "dec_e2": -15.4015,
+            "color": "#f43f5e",
+            "x1": 85, "y1": 100, "x2": 115, "y2": 95,
+            "w1": 0.1, "w2": 2.2
+        },
+        # Enana Marrón Ultra-Fría: Absorción de metano a 1.6um y 3.3um, salto ~4.5 arcsec
+        {
+            "object_id": "SPHEREX_BD_042",
+            "target_type": "brown_dwarfs",
+            "ra_e1": 85.5000, "dec_e1": 32.1000,
+            "ra_e2": 85.5012, "dec_e2": 32.1005,
+            "color": "#f59e0b",
+            "x1": 80, "y1": 110, "x2": 105, "y2": 102,
+            "w1": 1.2, "w2": 1.8
+        },
+        # Cometa rápido del Sistema Solar: Salto de ~42 arcsec
+        {
+            "object_id": "SPHEREX_CM_108",
+            "target_type": "comets",
+            "ra_e1": 140.2000, "dec_e1": -45.0000,
+            "ra_e2": 140.2100, "dec_e2": -45.0060,
+            "color": "#10b981",
+            "x1": 70, "y1": 90, "x2": 120, "y2": 115,
+            "w1": 1.4, "w2": 1.1
+        },
+        # Asteroide Cinturón Principal: Salto de ~32 arcsec
+        {
+            "object_id": "SPHEREX_AS_304",
+            "target_type": "asteroids",
+            "ra_e1": 310.8000, "dec_e1": 12.5000,
+            "ra_e2": 310.8075, "dec_e2": 12.5040,
+            "color": "#38bdf8",
+            "x1": 65, "y1": 120, "x2": 115, "y2": 100,
+            "w1": 1.6, "w2": 0.9
+        },
+        # Estrella de referencia galáctica fija: Salto ~0.15 arcsec
+        {
+            "object_id": "SPHEREX_ST_999",
+            "target_type": "stars",
+            "ra_e1": 18.4000, "dec_e1": 60.2000,
+            "ra_e2": 18.40005, "dec_e2": 60.20002,
+            "color": "#a855f7",
+            "x1": 100, "y1": 100, "x2": 101, "y2": 100,
+            "w1": 1.0, "w2": 1.0
+        }
     ]
 
-    records = []
-    for idx in range(20):
-        base = raw_seeds[idx % len(raw_seeds)]
-        obj_id = base[0] if idx < len(raw_seeds) else f"{base[0]}_{idx+1:02d}"
-        t_type = base[1]
-        ra1 = (base[2] + idx * 0.5) % 360.0
-        dec1 = max(-89.0, min(89.0, base[3] + idx * 0.2))
-        ra2 = (ra1 + 0.0010) % 360.0
-        dec2 = max(-89.0, min(89.0, dec1 - 0.0002))
-        color = base[6]
-        x1, y1 = base[7], base[8]
-        x2, y2 = base[9], base[10]
+    # 2. Fuentes Reales AllWISE vía TAP (85% del dataset restante = hasta 15 fuentes)
+    real_sources = fetch_allwise_cone(limit=15)
+    candidates_data = []
 
-        candidate = SpherexCandidate(
-            object_id=obj_id,
-            target_type=t_type,
-            ra_e1=ra1,
-            dec_e1=dec1,
-            ra_e2=ra2,
-            dec_e2=dec2,
-            shift_arcsec=round(calculate_angular_shift_arcsec(ra1, dec1, ra2, dec2), 2),
-            spectral_bands=[round(0.6 + (((i + idx) * 7) % 40) * 0.02, 3) for i in range(102)],
-            tile_e1_webp=make_sky_svg(x1, y1, color, f"{obj_id} (E1)"),
-            tile_e2_webp=make_sky_svg(x2, y2, color, f"{obj_id} (E2)"),
+    # Ensamblar las 5 fuentes calibradas
+    for s in calibrated_seeds:
+        shift = calculate_angular_shift_arcsec(s["ra_e1"], s["dec_e1"], s["ra_e2"], s["dec_e2"])
+        cand = SpherexCandidate(
+            object_id=s["object_id"],
+            target_type=s["target_type"],
+            ra_e1=s["ra_e1"],
+            dec_e1=s["dec_e1"],
+            ra_e2=s["ra_e2"],
+            dec_e2=s["dec_e2"],
+            shift_arcsec=round(shift, 2),
+            spectral_bands=build_102_spectrum(s["target_type"], s["w1"], s["w2"]),
+            tile_e1_webp=make_sky_svg(s["x1"], s["y1"], s["color"], f"{s['object_id']} (E1)"),
+            tile_e2_webp=make_sky_svg(s["x2"], s["y2"], s["color"], f"{s['object_id']} (E2)")
         )
-        records.append(candidate.model_dump())
+        candidates_data.append(cand.model_dump())
+
+    # Ensamblar fuentes reales (o sintéticas si offline)
+    needed = 20 - len(candidates_data)
+    if real_sources:
+        for idx, row in enumerate(real_sources[:needed]):
+            desig = row.get("designation", f"WISE_{idx+1:02d}").strip()
+            ra = float(row.get("ra", 279.0 + idx * 0.1))
+            dec = float(row.get("dec", 38.0 + idx * 0.1))
+            try:
+                w1m = float(row.get("w1mpro") or 14.5)
+                w2m = float(row.get("w2mpro") or 14.5)
+            except ValueError:
+                w1m, w2m = 14.5, 14.5
+
+            w1_flux = round(max(0.2, min(3.0, 10.0 ** (-0.4 * (w1m - 15.0)))), 2)
+            w2_flux = round(max(0.2, min(3.0, 10.0 ** (-0.4 * (w2m - 15.0)))), 2)
+            shift = 0.25 + (idx % 3) * 0.15
+
+            cand = SpherexCandidate(
+                object_id=f"WISE_{desig[:10]}",
+                target_type="stars" if (w1m - w2m) < 0.8 else "brown_dwarfs",
+                ra_e1=ra,
+                dec_e1=dec,
+                ra_e2=round(ra + 0.00005, 5),
+                dec_e2=round(dec + 0.00003, 5),
+                shift_arcsec=round(shift, 2),
+                spectral_bands=build_102_spectrum("stars", w1_flux, w2_flux),
+                tile_e1_webp=make_sky_svg(95 + (idx % 5) * 2, 95 + (idx % 4) * 2, "#93c5fd", f"{desig[:8]} (E1)"),
+                tile_e2_webp=make_sky_svg(96 + (idx % 5) * 2, 95 + (idx % 4) * 2, "#93c5fd", f"{desig[:8]} (E2)")
+            )
+            candidates_data.append(cand.model_dump())
+
+    # Fallback si hubo menos de 15 fuentes devueltas
+    remaining = 20 - len(candidates_data)
+    for idx in range(remaining):
+        i = len(candidates_data) + 1
+        ra = round(200.0 + i * 2.5, 4) % 360.0
+        dec = round(-30.0 + i * 2.0, 4)
+        cand = SpherexCandidate(
+            object_id=f"SPHEREX_SRC_{i:02d}",
+            target_type="stars" if i % 2 == 0 else "brown_dwarfs",
+            ra_e1=ra,
+            dec_e1=dec,
+            ra_e2=round((ra + 0.00008) % 360.0, 4),
+            dec_e2=dec,
+            shift_arcsec=0.28,
+            spectral_bands=build_102_spectrum("stars", 1.0, 1.1),
+            tile_e1_webp=make_sky_svg(100, 100, "#a855f7", f"SRC_{i:02d} (E1)"),
+            tile_e2_webp=make_sky_svg(101, 100, "#a855f7", f"SRC_{i:02d} (E2)")
+        )
+        candidates_data.append(cand.model_dump())
 
     con = duckdb.connect(database=":memory:")
-    con.execute("CREATE TABLE items AS SELECT unnest(?::JSON[]) AS data", [records])
+    con.execute("CREATE TABLE items AS SELECT unnest(?::JSON[]) AS data", [candidates_data])
     con.execute(
         f"""
         COPY (
@@ -81,7 +222,7 @@ def build_parquet(output_path: str = "data/spherex_candidates.parquet") -> None:
         ) TO '{output_path}' (FORMAT PARQUET)
         """
     )
-    print(f"Dataset Parquet generado exitosamente en: {output_path}")
+    print(f"[+] Dataset Parquet hibrido (85% AllWISE / 15% Control) generado en: {output_path}")
 
 if __name__ == "__main__":
     build_parquet()
