@@ -1,0 +1,120 @@
+================================================================================
+   MANUAL OPERATIVO Y GUÍA DE ACTIVACIÓN: NASA SPHEREx & PLANET X VISUALIZER
+================================================================================
+
+[ACLARACIÓN CRÍTICA SOBRE AZURE]
+¿Nuestro contenedor en Azure ya está activo?
+RESPUESTA: NO.
+Azure Container Apps está definido en el manifiesto técnico de ARGON como la meta
+de infraestructura para el despliegue público, pero hasta el momento el proyecto
+ha sido construido y probado de forma LOCAL (en tu máquina con Windows) para
+garantizar que el 100% de los tests (Pytest y Vitest) pasen antes de pagar o
+subir nada a la nube.
+
+A continuación tienes las instrucciones exactas, separadas paso a paso, para:
+A) Activar el servidor en tu máquina (desarrollo y pruebas locales).
+B) Activar y desplegar el contenedor en la nube de Azure (producción pública).
+
+================================================================================
+INSTRUCCIÓN 1: ACTIVAR EL SERVIDOR BACKEND (FASTAPI + DUCKDB)
+================================================================================
+El backend es el motor que ejecuta las consultas columnares a DuckDB y expone los
+endpoints REST bajo la cota de 50 KB.
+
+1. Abre una terminal (PowerShell o CMD) en la carpeta del proyecto:
+   cd "C:\Users\carlo\NASA KRISHNA XPACE"
+
+2. Ejecuta el comando para encender el servidor con recarga en vivo:
+   python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+
+3. ¿Cómo verificar que está funcionando?
+   Abre tu navegador e ingresa a:
+   - Estado de salud: http://127.0.0.1:8000/api/health
+   - Candidatos SPHEREx: http://127.0.0.1:8000/api/candidates?limit=10
+   - Documentación interactiva Swagger: http://127.0.0.1:8000/docs
+
+
+================================================================================
+INSTRUCCIÓN 2: ACTIVAR EL SERVIDOR FRONTEND (REACT 19 + VITE + WEBGL)
+================================================================================
+El frontend es la interfaz gráfica con el Blink Comparator y el inspector
+de 102 bandas espectrales.
+
+1. Abre una SEGUNDA ventana de terminal en la misma carpeta:
+   cd "C:\Users\carlo\NASA KRISHNA XPACE"
+
+2. Ejecuta el servidor de desarrollo de Vite:
+   npm run dev
+
+3. ¿Cómo verificar que está funcionando?
+   Vite te mostrará una dirección local en consola, usualmente:
+   http://localhost:5173/
+
+
+================================================================================
+INSTRUCCIÓN 3: EJECUTAR LA SUITE DE PRUEBAS TDD (CONTROL DE CALIDAD)
+================================================================================
+Antes de hacer cualquier entrega o despliegue, verifica que los invariantes
+matemáticos y astronómicos sigan pasando al 100%.
+
+1. Para probar el Backend (Invariantes de 102 bandas, shift angular y DuckDB):
+   python -m pytest
+
+   (Resultado esperado: 6 passed en ~1.5 segundos)
+
+2. Para probar el Frontend (Blink Comparator e inspector de bandas):
+   npm test
+
+   (Resultado esperado: 3 passed en ~3.5 segundos)
+
+
+================================================================================
+INSTRUCCIÓN 4: DESPLEGAR EL CONTENEDOR EN LA NUBE DE AZURE (CONTAINER APPS)
+================================================================================
+Cuando quieras que el jurado de la NASA o el público en internet acceda a tu
+aplicación desde cualquier lugar sin depender de tu laptop:
+
+REQUISITOS PREVIOS:
+- Tener instalada Azure CLI (`az`). Si no la tienes, descárgala de:
+  https://aka.ms/installazurecliwindows
+- Tener una cuenta de Azure (puedes usar el crédito gratuito para estudiantes
+  con tu correo @unach.mx).
+
+PASOS SECUENCIALES DE DESPLIEGUE:
+
+Paso 4.1: Iniciar sesión en Azure desde la terminal
+   az login
+
+Paso 4.2: Crear un Grupo de Recursos (si no lo tienes creado)
+   az group create --name RG-Spherex-NASA --location eastus
+
+Paso 4.3: Construir y desplegar la aplicación directamente con un comando:
+   az containerapp up `
+     --name spherex-planet-x `
+     --resource-group RG-Spherex-NASA `
+     --location eastus `
+     --environment env-spherex-prod `
+     --source . `
+     --target-port 8000 `
+     --ingress external
+
+(Azure tomará el archivo 'Dockerfile' que ya te dejé creado, compilará el React
+y el Python en la nube, y te devolverá una URL pública HTTPS que termina en:
+https://spherex-planet-x.eastus.azurecontainerapps.io)
+
+
+================================================================================
+INSTRUCCIÓN 5: RECONECTAR EL PUENTE CON GOOGLE COLAB (CYBER-RABBIT)
+================================================================================
+Cyber-Rabbit te permite procesar código y algoritmos en una GPU T4 remota con
+0 costo de tokens.
+
+Si el túnel de Cloudflare se apaga o cierras Colab:
+1. Abre tu notebook de Colab y vuelve a ejecutar la celda del servidor Ollama.
+2. Copia la nueva URL de Cloudflare que te arroje la consola (ej. https://xxxx.trycloudflare.com).
+3. Abre el archivo:
+   C:\Users\carlo\Proyecto_OMEGA\.env
+4. Actualiza la línea con la nueva URL:
+   OLLAMA_COLAB_URL="https://tu-nueva-url.trycloudflare.com/v1"
+5. Guarda el archivo. El puente MCP se actualizará automáticamente sin reiniciar.
+================================================================================

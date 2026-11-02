@@ -27,3 +27,4 @@ export interface SpectralInspectorProps {
   targetType: TargetType;
   objectId: string;
 }
+

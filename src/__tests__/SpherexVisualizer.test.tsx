@@ -55,3 +55,4 @@ describe('SpherexVisualizer TDD Suite', () => {
     expect(screen.getByTestId('bands-count-badge')).toHaveTextContent('102 Bandas (0.75 - 5.0 µm)');
   });
 });
+
