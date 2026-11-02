@@ -19,3 +19,10 @@ def test_shift_endpoint():
     data = compute_shift(ra1=180.0, dec1=0.0, ra2=180.001, dec2=0.0)
     assert round(data["shift_arcsec"], 2) == 3.60
     assert data["is_significant_motion"] is True
+
+def test_root_serves_public_web_tool():
+    """Verifica que la raíz '/' entregue la interfaz web pública compilada o el estado activo."""
+    from app.main import serve_spa_index
+    response = serve_spa_index()
+    assert response.status_code == 200
+    assert "text/html" in response.media_type or hasattr(response, "path")

@@ -30,8 +30,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Copiar código del backend
+# Copiar código del backend y scripts
 COPY app/ ./app
+COPY scripts/ ./scripts
+
+# Generar dataset Parquet físico en la imagen
+RUN python scripts/generate_spherex_parquet.py
 
 # Copiar el frontend compilado desde la Etapa 1
 COPY --from=frontend-builder /build/dist ./dist

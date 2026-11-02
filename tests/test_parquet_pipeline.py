@@ -19,3 +19,4 @@ def test_parquet_file_generated_and_loaded():
     assert len(sample["spectral_bands"]) == 102
     assert sample["tile_e1_webp"].startswith("data:image/svg+xml")
     assert sample["tile_e1_webp"] != sample["tile_e2_webp"]
+

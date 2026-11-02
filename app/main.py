@@ -1,5 +1,8 @@
+import os
 from fastapi import FastAPI, Query, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
+from fastapi.responses import FileResponse, JSONResponse
 from typing import List
 from app.core.config import config
 from app.domain.models import SpherexCandidate
@@ -47,3 +50,18 @@ def compute_shift(ra1: float, dec1: float, ra2: float, dec2: float):
         "shift_arcsec": round(shift, 4),
         "is_significant_motion": AstroCalculator.is_significant_motion(shift)
     }
+
+# Montaje automático del Frontend compilado (dist/) para Producción / Docker
+DIST_DIR = os.path.join(os.getcwd(), "dist")
+ASSETS_DIR = os.path.join(DIST_DIR, "assets")
+
+if os.path.exists(ASSETS_DIR):
+    app.mount("/assets", StaticFiles(directory=ASSETS_DIR), name="assets")
+
+@app.get("/")
+def serve_spa_index():
+    """Entrega la interfaz web pública de producción o el estado del motor."""
+    index_file = os.path.join(DIST_DIR, "index.html")
+    if os.path.exists(index_file):
+        return FileResponse(index_file, media_type="text/html")
+    return JSONResponse(content={"status": "online", "mission": config.MISSION_NAME})
