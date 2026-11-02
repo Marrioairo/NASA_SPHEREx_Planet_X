@@ -1,6 +1,5 @@
 import { describe, it, expect } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
-import React from 'react';
 import { SpherexVisualizer } from '../components/SpherexVisualizer';
 import { SpherexCandidate } from '../types/spherex';
 
@@ -50,7 +49,7 @@ describe('SpherexVisualizer TDD Suite', () => {
   it('renders exactly 102 spectral bands in the 102-Band Inspector', () => {
     render(<SpherexVisualizer candidate={mockCandidate} />);
 
-    const bandItems = screen.getAllByTestId(/^spectral-band-/);
+    const bandItems = screen.getAllByTestId("spectral-bar");
     expect(bandItems).toHaveLength(102);
     expect(screen.getByTestId('bands-count-badge')).toHaveTextContent('102 Bandas (0.75 - 5.0 µm)');
   });

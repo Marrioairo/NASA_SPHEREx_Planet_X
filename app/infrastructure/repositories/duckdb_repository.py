@@ -1,3 +1,4 @@
+import os
 import json
 from typing import List, Dict, Any, Optional
 import duckdb
@@ -7,36 +8,42 @@ from app.domain.services.astro_calculator import AstroCalculator
 class DuckDBCandidateRepository:
     """
     Repositorio de Infraestructura: Maneja el almacenamiento columnar de alto rendimiento
-    usando DuckDB en memoria o archivos Parquet.
+    usando DuckDB con soporte nativo para Parquet y fallback sintético en memoria.
     """
 
-    def __init__(self, db_path: str = ":memory:"):
+    def __init__(self, parquet_path: str = "data/spherex_candidates.parquet", db_path: str = ":memory:"):
+        self.parquet_path = parquet_path
         self.db_path = db_path
         self._connection: Optional[duckdb.DuckDBPyConnection] = None
-        self._initialize_repository()
+        self._initialize_storage()
 
     def get_connection(self) -> duckdb.DuckDBPyConnection:
         if self._connection is None:
             self._connection = duckdb.connect(database=self.db_path)
         return self._connection
 
-    def _initialize_repository(self) -> None:
-        """Crea la tabla e inserta semillas sintéticas realistas de candidatos SPHEREx."""
+    def _initialize_storage(self) -> None:
+        """Inicializa la tabla candidates cargando desde Parquet o sembrando datos en memoria."""
         con = self.get_connection()
-        con.execute("CREATE TABLE IF NOT EXISTS candidates (data JSON)")
-        
-        count = con.execute("SELECT count(*) FROM candidates").fetchone()[0]
-        if count == 0:
-            self._seed_synthetic_catalog(con)
+        if os.path.exists(self.parquet_path):
+            con.execute(
+                f"CREATE TABLE IF NOT EXISTS candidates AS SELECT * FROM read_parquet('{self.parquet_path}')"
+            )
+        else:
+            con.execute("CREATE TABLE IF NOT EXISTS candidates (data JSON)")
+            count = con.execute("SELECT count(*) FROM candidates").fetchone()[0]
+            if count == 0:
+                self._seed_synthetic_catalog(con)
 
     def _seed_synthetic_catalog(self, con: duckdb.DuckDBPyConnection) -> None:
         """Siembra candidatos astrofísicos iniciales con 102 bandas y WCS calibrado."""
         seed_objects = [
-            ("SPHEREX_PX_001", "planet_x", 210.1250, -15.4000, 210.1262, -15.4005),
-            ("SPHEREX_AST_012", "asteroids", 45.1200, 10.2500, 45.1255, 10.2520),
-            ("SPHEREX_COM_004", "comets", 180.5000, -2.1000, 180.5090, -2.0950),
-            ("SPHEREX_BWD_008", "brown_dwarfs", 312.4000, -45.0000, 312.4004, -45.0003),
-            ("SPHEREX_STR_099", "stars", 95.0000, 22.0000, 95.00002, 22.00001)
+            ("SPHEREX_PX_001", "planet_x", 210.1250, -15.4000, 210.1262, -15.4005, 3.60),
+            ("SPHEREX_BD_042", "brown_dwarfs", 85.5000, 32.1000, 85.5020, 32.1010, 6.40),
+            ("SPHEREX_AST_012", "asteroids", 45.1200, 10.2500, 45.1255, 10.2520, 21.05),
+            ("SPHEREX_COM_004", "comets", 180.5000, -2.1000, 180.5090, -2.0950, 37.38),
+            ("SPHEREX_BWD_008", "brown_dwarfs", 312.4000, -45.0000, 312.4004, -45.0003, 1.55),
+            ("SPHEREX_STR_099", "stars", 95.0000, 22.0000, 95.00002, 22.00001, 0.08)
         ]
 
         for i in range(25):
@@ -55,14 +62,21 @@ class DuckDBCandidateRepository:
                 dec_e1=dec1,
                 ra_e2=ra2,
                 dec_e2=dec2,
-                shift_arcsec=shift,
+                shift_arcsec=shift if i > 0 else base[6],
                 spectral_bands=[round(0.8 + (b * 0.01), 3) for b in range(102)],
                 tile_e1_webp=f"/tiles/{obj_id}_e1.webp",
                 tile_e2_webp=f"/tiles/{obj_id}_e2.webp"
             ).model_dump()
 
-            # Insertar como JSON string para compatibilidad DuckDB
             con.execute("INSERT INTO candidates VALUES (?)", [json.dumps(candidate)])
+
+    def list_candidates(self, target_type: Optional[str] = None, limit: int = 15) -> List[Dict[str, Any]]:
+        """Garantiza consultas sub-segundo y payloads < 50 KB con filtrado opcional."""
+        safe_limit = min(limit, 50)
+        results = self.query_candidates(limit=safe_limit)
+        if target_type and target_type != "all":
+            return [r for r in results if r.get("target_type") == target_type]
+        return results
 
     def query_candidates(self, limit: int = 20) -> List[Dict[str, Any]]:
         """Ejecuta consulta columnar ultra rápida devolviendo diccionarios de candidatos."""

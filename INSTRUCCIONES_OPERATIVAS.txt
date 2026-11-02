@@ -118,3 +118,4 @@ Si el túnel de Cloudflare se apaga o cierras Colab:
    OLLAMA_COLAB_URL="https://tu-nueva-url.trycloudflare.com/v1"
 5. Guarda el archivo. El puente MCP se actualizará automáticamente sin reiniciar.
 ================================================================================
+

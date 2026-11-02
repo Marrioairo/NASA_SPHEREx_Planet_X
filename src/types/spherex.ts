@@ -1,4 +1,5 @@
 export type TargetType = 'comets' | 'asteroids' | 'stars' | 'brown_dwarfs' | 'planet_x';
+export type TargetClass = TargetType;
 
 export interface SpherexCandidate {
   object_id: string;
@@ -15,6 +16,8 @@ export interface SpherexCandidate {
   tile_e2_webp: string;
 }
 
+export type SpherexCandidateDTO = SpherexCandidate;
+
 export interface BlinkComparatorProps {
   candidate: SpherexCandidate;
   autoBlink?: boolean;
@@ -27,4 +30,3 @@ export interface SpectralInspectorProps {
   targetType: TargetType;
   objectId: string;
 }
-

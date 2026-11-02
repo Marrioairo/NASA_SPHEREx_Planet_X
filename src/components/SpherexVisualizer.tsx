@@ -363,7 +363,8 @@ export const SpherexVisualizer: React.FC<SpherexVisualizerProps> = ({
             return (
               <div
                 key={index}
-                data-testid={`spectral-band-${index}`}
+                data-testid="spectral-bar"
+                data-band-index={index}
                 role="listitem"
                 title={`Banda ${index + 1}: ${formatNumber(wavelength, 3)} µm | Flujo: ${
                   value === undefined ? 'N/A' : formatNumber(value, 3)

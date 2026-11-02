@@ -1,4 +1,4 @@
-gimport pytest
+import pytest
 from app.main import health_check, get_candidates, compute_shift
 from app.schemas import SpherexCandidate
 
