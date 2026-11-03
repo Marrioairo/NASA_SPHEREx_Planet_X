@@ -2,7 +2,7 @@
 
 **Mission:** NASA Space Apps Challenge — Planet X and SPHEREx Explorer  
 **System Designation:** `NASA_SPHEREx_Planet_X_Web_Visualizer`  
-**Current Phase:** Phase 5 — Production Release & Public Data Readiness  
+**Current Phase:** Production Release Locked — v1.0.0  
 **Target Repository:** `https://github.com/Marrioairo/NASA_SPHEREx_Planet_X`  
 **Last Update:** 2026-11-02  
 
@@ -12,12 +12,12 @@
 
 | Fase | Descripción | Estado | Métricas Clave |
 |---|---|---|---|
-| **Fase 1** | Núcleo Backend, Invariantes y Astrometría TDD | ✅ CERTIFICADA | 6 Pytest, <50KB payload guard |
-| **Fase 2** | Blink Comparator y 102 Bandas Espectrales | ✅ CERTIFICADA | 3 Vitest, WCS toggle, Auto-blink 800ms |
-| **Fase 3** | Proyección Celeste All-Sky Map e Integración | ✅ CERTIFICADA | 1 Vitest, Coordenadas RA/Dec, Resiliencia Offline |
-| **Fase 4** | Pipeline Parquet con DuckDB y Micro-Tiles SVG | ✅ CERTIFICADA | 1 Pytest, 38.09 KB payload total, Proxy Vite |
-| **Fase 5** | Unificación ASGI, Despliegue Docker y Public Data | ✅ CERTIFICADA | 8 Pytest, 4 Vitest, Build 1.70s, StaticFiles |
-| **Fase 6** | Pipeline Híbrido AllWISE TAP + Firma Térmica P-X | ✅ CERTIFICADA | 9 Pytest, 4 Vitest, 39.32 KB Payload |
+| **Fase 1** | Núcleo Backend, Invariantes y Astrometría TDD | [COMPLETED_AND_CERTIFIED] | 6 Pytest, <50KB payload guard |
+| **Fase 2** | Blink Comparator y 102 Bandas Espectrales | [COMPLETED_AND_CERTIFIED] | 3 Vitest, WCS toggle, Auto-blink 800ms |
+| **Fase 3** | Proyección Celeste All-Sky Map e Integración | [COMPLETED_AND_CERTIFIED] | 1 Vitest, Coordenadas RA/Dec, Resiliencia Offline |
+| **Fase 4** | Pipeline Parquet con DuckDB y Micro-Tiles SVG | [COMPLETED_AND_CERTIFIED] | 1 Pytest, 38.09 KB payload total, Proxy Vite |
+| **Fase 5** | Unificación ASGI, Despliegue Docker y Public Data | [COMPLETED_AND_CERTIFIED] | 8 Pytest, 4 Vitest, Build 1.70s, StaticFiles |
+| **Fase 6** | Pipeline Híbrido AllWISE TAP + Firma Térmica P-X | [COMPLETED_AND_CERTIFIED] | 9 Pytest, 4 Vitest, 39.32 KB Payload |
 
 ---
 
@@ -31,7 +31,7 @@
 ### ADR-02: Micro-Recortes Celestes Vectoriales (SVG Data-URI)
 * **Contexto:** Evitar peticiones HTTP adicionales a servidores de imágenes externos que puedan fallar o incurrir en latencia.
 * **Decisión:** Codificar las miniaturas astronómicas directamente como SVG vectoriales en formato `data:image/svg+xml;utf8,...` en el archivo Parquet.
-* **Beneficio:** Payload total de 20 candidatos con 102 bandas y 40 imágenes vectoriales es de **38.09 KB**, holgadamente bajo el umbral estricto de **50 KB**.
+* **Beneficio:** Payload total de 20 candidatos con 102 bandas y 40 imágenes vectoriales es de **39.32 KB**, holgadamente bajo el umbral estricto de **50 KB**.
 
 ### ADR-03: Contenedor Unificado ASGI (FastAPI + Vite Static)
 * **Contexto:** Despliegue en Azure Container Apps o cualquier Docker runner con cold start mínimo y sin complicaciones de CORS.
