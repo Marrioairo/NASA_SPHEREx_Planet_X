@@ -24,3 +24,4 @@ def verify_production_deployment(base_url: str) -> None:
 
 if __name__ == "__main__":
     verify_production_deployment(CLOUD_URL)
+
