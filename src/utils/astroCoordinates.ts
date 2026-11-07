@@ -217,3 +217,4 @@ export function findNearestCandidate(
 
   return { candidate: nearest, distanceArcmin: Number(distanceArcmin.toFixed(2)) };
 }
+

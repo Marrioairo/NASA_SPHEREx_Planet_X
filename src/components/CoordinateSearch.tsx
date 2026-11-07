@@ -189,3 +189,4 @@ export const CoordinateSearch: React.FC<CoordinateSearchProps> = ({
     </div>
   );
 };
+

@@ -53,5 +53,42 @@ describe('SpherexVisualizer TDD Suite', () => {
     expect(bandItems).toHaveLength(102);
     expect(screen.getByTestId('bands-count-badge')).toHaveTextContent('102 Bandas (0.75 - 5.0 µm)');
   });
+
+  it('permite alternar al modo de Imagen de Diferencia (E2 - E1)', () => {
+    render(<SpherexVisualizer candidate={mockCandidate} />);
+
+    const diffBtn = screen.getByTestId('diff-toggle-button');
+    fireEvent.click(diffBtn);
+
+    expect(screen.getByTestId('current-epoch-badge')).toHaveTextContent('Diferencia (E2 - E1)');
+    const tileImage = screen.getByTestId('epoch-tile-image') as HTMLImageElement;
+    expect(tileImage.getAttribute('src')).toContain('data:image/svg+xml');
+  });
+
+  it('agrupa las 102 bandas en los 6 detectores físicos de SPHEREx', () => {
+    render(<SpherexVisualizer candidate={mockCandidate} />);
+
+    const detectorsBtn = screen.getByTestId('detectors-toggle-button');
+    fireEvent.click(detectorsBtn);
+
+    const detectorCards = screen.getAllByTestId('detector-card');
+    expect(detectorCards).toHaveLength(6);
+    expect(detectorCards[0]).toHaveTextContent('Detector 1 (LVF 1)');
+    expect(detectorCards[5]).toHaveTextContent('Detector 6 (LVF 6)');
+  });
+
+  it('incluye selector de FOV y enlace a Aladin Lite CDS', () => {
+    render(<SpherexVisualizer candidate={mockCandidate} />);
+
+    const fovSelect = screen.getByTestId('fov-select') as HTMLSelectElement;
+    expect(fovSelect.value).toBe('0.1');
+
+    fireEvent.change(fovSelect, { target: { value: '0.25' } });
+    expect(fovSelect.value).toBe('0.25');
+
+    const aladinLink = screen.getByTestId('aladin-lite-link') as HTMLAnchorElement;
+    expect(aladinLink.getAttribute('href')).toContain('aladin.cds.unistra.fr/AladinLite');
+    expect(aladinLink.getAttribute('href')).toContain('target=210.1250%20-15.4000');
+  });
 });
 
