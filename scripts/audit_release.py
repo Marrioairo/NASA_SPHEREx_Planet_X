@@ -31,3 +31,4 @@ def audit_release_endpoint(url: str = "http://127.0.0.1:8000/api/candidates") ->
 if __name__ == "__main__":
     target_url = sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:8000/api/candidates"
     audit_release_endpoint(target_url)
+

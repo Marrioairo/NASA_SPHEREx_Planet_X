@@ -74,7 +74,7 @@ def make_sky_svg(target_x: int, target_y: int, color: str, label: str) -> str:
 def build_parquet(output_path: str = "data/spherex_candidates.parquet") -> None:
     os.makedirs(os.path.dirname(output_path), exist_ok=True)
 
-    # 1. Candidatos Calibrados de Control (15% del dataset total de 20: anomalías críticas)
+    # 1. Candidatos Calibrados de Control y Objetivos Oficiales de la NASA (6 Objetos Críticos)
     calibrated_seeds = [
         # Planeta X: Salto de paralaje ~14.2 arcsec (10-20 arcsec), pico térmico extremo en 4-5 um
         {
@@ -86,15 +86,55 @@ def build_parquet(output_path: str = "data/spherex_candidates.parquet") -> None:
             "x1": 85, "y1": 100, "x2": 115, "y2": 95,
             "w1": 0.1, "w2": 2.2
         },
-        # Enana Marrón Ultra-Fría: Absorción de metano a 1.6um y 3.3um, salto ~4.5 arcsec
+        # NASA Benchmark 1: Estrella de Barnard (Máximo movimiento propio del cielo ~10.3"/año -> 5.15" en 6m)
         {
-            "object_id": "SPHEREX_BD_042",
+            "object_id": "SPHEREX_BARNARD",
+            "target_type": "stars",
+            "ra_e1": 269.4521, "dec_e1": 4.6933,
+            "ra_e2": 269.4520, "dec_e2": 4.69473,
+            "color": "#ef4444",
+            "x1": 95, "y1": 115, "x2": 95, "y2": 85,
+            "w1": 1.4, "w2": 1.3
+        },
+        # NASA Benchmark 2: Epsilon Indi B (Par binario de enanas marrones T1+T6 ligadas)
+        {
+            "object_id": "SPHEREX_EPS_INDI_B",
             "target_type": "brown_dwarfs",
-            "ra_e1": 85.5000, "dec_e1": 32.1000,
-            "ra_e2": 85.5012, "dec_e2": 32.1005,
+            "ra_e1": 331.0438, "dec_e1": -56.7828,
+            "ra_e2": 331.0444, "dec_e2": -56.7834,
             "color": "#f59e0b",
             "x1": 80, "y1": 110, "x2": 105, "y2": 102,
-            "w1": 1.2, "w2": 1.8
+            "w1": 1.3, "w2": 1.9
+        },
+        # NASA Benchmark 3: WISE 0855 (Enana marrón ultrafría tipo Y, rápido movimiento ~8"/año -> ~4" en 6m)
+        {
+            "object_id": "SPHEREX_WISE_0855",
+            "target_type": "brown_dwarfs",
+            "ra_e1": 133.7951, "dec_e1": -7.2452,
+            "ra_e2": 133.7943, "dec_e2": -7.2460,
+            "color": "#38bdf8",
+            "x1": 75, "y1": 90, "x2": 115, "y2": 110,
+            "w1": 0.3, "w2": 2.4
+        },
+        # NASA Benchmark 4: RW Aurigae (Estrella variable T Tauri con absorción por disco)
+        {
+            "object_id": "SPHEREX_RW_AUR",
+            "target_type": "stars",
+            "ra_e1": 76.9563, "dec_e1": 30.4014,
+            "ra_e2": 76.95632, "dec_e2": 30.40141,
+            "color": "#eab308",
+            "x1": 100, "y1": 100, "x2": 101, "y2": 100,
+            "w1": 2.0, "w2": 1.5
+        },
+        # NASA Benchmark 5: R Draconis (Estrella variable Mira gigante roja pulsante)
+        {
+            "object_id": "SPHEREX_R_DRA",
+            "target_type": "stars",
+            "ra_e1": 248.1675, "dec_e1": 66.7550,
+            "ra_e2": 248.16752, "dec_e2": 66.75501,
+            "color": "#ec4899",
+            "x1": 100, "y1": 100, "x2": 101, "y2": 100,
+            "w1": 1.1, "w2": 2.1
         },
         # Cometa rápido del Sistema Solar: Salto de ~42 arcsec
         {
@@ -115,16 +155,6 @@ def build_parquet(output_path: str = "data/spherex_candidates.parquet") -> None:
             "color": "#38bdf8",
             "x1": 65, "y1": 120, "x2": 115, "y2": 100,
             "w1": 1.6, "w2": 0.9
-        },
-        # Estrella de referencia galáctica fija: Salto ~0.15 arcsec
-        {
-            "object_id": "SPHEREX_ST_999",
-            "target_type": "stars",
-            "ra_e1": 18.4000, "dec_e1": 60.2000,
-            "ra_e2": 18.40005, "dec_e2": 60.20002,
-            "color": "#a855f7",
-            "x1": 100, "y1": 100, "x2": 101, "y2": 100,
-            "w1": 1.0, "w2": 1.0
         }
     ]
 

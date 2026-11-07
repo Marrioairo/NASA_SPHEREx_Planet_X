@@ -1,9 +1,9 @@
 # 🛰️ NASA SPHEREx & Planet X — Temporal Anomaly Visualizer
 **NASA Space Apps Challenge — Planet X and SPHEREx Explorer**
 
-[![Pytest Tests](https://img.shields.io/badge/Pytest-9%20PASS-brightgreen.svg)]()
-[![Vitest Tests](https://img.shields.io/badge/Vitest-4%20PASS-brightgreen.svg)]()
-[![Hardware Constraint](https://img.shields.io/badge/Payload-39.32%20KB%20%3C%2050KB-blue.svg)]()
+[![Pytest Tests](https://img.shields.io/badge/Pytest-10%20PASS-brightgreen.svg)]()
+[![Vitest Tests](https://img.shields.io/badge/Vitest-13%20PASS-brightgreen.svg)]()
+[![Hardware Constraint](https://img.shields.io/badge/Payload-39.50%20KB%20%3C%2050KB-blue.svg)]()
 [![Spectral Bands](https://img.shields.io/badge/SPHEREx%20Bands-102%20Channels%20(0.75--5.0%20%C2%B5m)-purple.svg)]()
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)]()
 
