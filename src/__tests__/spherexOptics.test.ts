@@ -39,3 +39,4 @@ describe("SPHEREx Optics & Advanced Processing Suite", () => {
     expect(url).toContain("survey=P%2FallWISE%2Fcolor");
   });
 });
+

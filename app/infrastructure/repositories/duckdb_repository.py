@@ -105,3 +105,17 @@ class DuckDBCandidateRepository:
                     d["spectral_bands"] = list(d["spectral_bands"])
                 results.append(d)
             return results
+
+    def search_by_cone(self, ra: float, dec: float, radius_deg: float = 1.0, limit: int = 5) -> List[Dict[str, Any]]:
+        """Busca candidatos en un cono espacial alrededor de (ra, dec) en grados."""
+        candidates = self.query_candidates(limit=100)
+        matches = []
+        for c in candidates:
+            shift = AstroCalculator.calculate_angular_shift_arcsec(ra, dec, c["ra_e1"], c["dec_e1"])
+            dist_deg = shift / 3600.0
+            if dist_deg <= radius_deg:
+                c_copy = dict(c)
+                c_copy["distance_arcmin"] = round(dist_deg * 60.0, 2)
+                matches.append(c_copy)
+        matches.sort(key=lambda x: x["distance_arcmin"])
+        return matches[:limit]

@@ -51,6 +51,27 @@ def compute_shift(ra1: float, dec1: float, ra2: float, dec2: float):
         "is_significant_motion": AstroCalculator.is_significant_motion(shift)
     }
 
+@app.get("/api/search")
+def search_candidates_by_coordinates(
+    ra: float = Query(..., ge=0.0, lt=360.0),
+    dec: float = Query(..., ge=-90.0, le=90.0),
+    radius_deg: float = Query(default=1.0, ge=0.01, le=10.0)
+):
+    """Búsqueda espacial en caliente de candidatos cercanos a un par (RA, Dec)."""
+    repo = candidate_service.repository
+    matches = repo.search_by_cone(ra=ra, dec=dec, radius_deg=radius_deg, limit=5)
+    nearest = matches[0] if matches else None
+    dist_arcmin = nearest.get("distance_arcmin", 0.0) if nearest else None
+
+    return {
+        "status": "success",
+        "query": {"ra": ra, "dec": dec, "radius_deg": radius_deg},
+        "count": len(matches),
+        "nearest_candidate": nearest,
+        "distance_arcmin": dist_arcmin,
+        "candidates": matches
+    }
+
 # Montaje automático del Frontend compilado (dist/) para Producción / Docker
 DIST_DIR = os.path.join(os.getcwd(), "dist")
 ASSETS_DIR = os.path.join(DIST_DIR, "assets")

@@ -19,6 +19,7 @@
 | **Fase 5** | Unificación ASGI, Despliegue Docker y Public Data | [COMPLETED_AND_CERTIFIED] | 8 Pytest, 4 Vitest, Build 1.70s, StaticFiles |
 | **Fase 6** | Pipeline Híbrido AllWISE TAP + Firma Térmica P-X | [COMPLETED_AND_CERTIFIED] | 9 Pytest, 4 Vitest, 39.32 KB Payload |
 | **Fase 7 (Completa)** | Objetivos Oficiales NASA + Coordenadas URL + Resta Diff + 6 Detectores + Aladin Lite | [COMPLETED_AND_CERTIFIED] | 10 Pytest, 19 Vitest (29 PASS), 39.50 KB Payload |
+| **Fase 8 (Ingesta NASA Drop)** | Ingestor Universal + Lector FITS + Búsqueda en Caliente + Uploader UI | [COMPLETED_AND_CERTIFIED] | 12 Pytest, 21 Vitest (33 PASS), 39.50 KB Payload |
 
 ---
 

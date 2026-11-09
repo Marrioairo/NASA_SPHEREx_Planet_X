@@ -3,6 +3,7 @@ import { SpherexCandidateDTO, TargetClass } from "./types/spherex";
 import { AllSkyMap } from "./components/AllSkyMap";
 import { SpherexVisualizer } from "./components/SpherexVisualizer";
 import { CoordinateSearch } from "./components/CoordinateSearch";
+import { DatasetUploader } from "./components/DatasetUploader";
 import { findNearestCandidate } from "./utils/astroCoordinates";
 
 const OFFLINE_SEED: SpherexCandidateDTO[] = [
@@ -143,6 +144,14 @@ export const App: React.FC = () => {
             <option value="stars">Stars</option>
           </select>
         </header>
+
+        {/* Importador Universal de Datos Oficiales de la NASA */}
+        <DatasetUploader
+          onDatasetLoaded={(newCandidates) => {
+            setCandidates(newCandidates);
+            if (newCandidates.length > 0) handleSelectCandidate(newCandidates[0]);
+          }}
+        />
 
         {/* Buscador de Coordenadas y Presets Oficiales de la NASA */}
         <CoordinateSearch
