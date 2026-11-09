@@ -53,19 +53,30 @@ def compute_shift(ra1: float, dec1: float, ra2: float, dec2: float):
 
 @app.get("/api/search")
 def search_candidates_by_coordinates(
-    ra: float = Query(..., ge=0.0, lt=360.0),
+    ra: float = Query(..., ge=0.0, le=360.0),
     dec: float = Query(..., ge=-90.0, le=90.0),
-    radius_deg: float = Query(default=1.0, ge=0.01, le=10.0)
+    radius_deg: float = Query(default=1.0, ge=0.0001, le=15.0)
 ):
     """Búsqueda espacial en caliente de candidatos cercanos a un par (RA, Dec)."""
+    # Soporta tanto inyección FastAPI como llamadas unitarias directas
+    r_val = float(radius_deg.default if hasattr(radius_deg, "default") else radius_deg)
+
+    # Validaciones astrofísicas estrictas (prevención de desbordamiento y SQLi)
+    if not (0.0 <= ra <= 360.0):
+        raise HTTPException(status_code=422, detail="Ascensión Recta (RA) debe estar en [0.0, 360.0] grados.")
+    if not (-90.0 <= dec <= 90.0):
+        raise HTTPException(status_code=422, detail="Declinación (Dec) debe estar en [-90.0, 90.0] grados.")
+    if not (0.0001 <= r_val <= 15.0):
+        raise HTTPException(status_code=422, detail="Radio de búsqueda (radius_deg) debe estar en [0.0001, 15.0] grados.")
+
     repo = candidate_service.repository
-    matches = repo.search_by_cone(ra=ra, dec=dec, radius_deg=radius_deg, limit=5)
+    matches = repo.search_by_cone(ra=ra, dec=dec, radius_deg=r_val, limit=5)
     nearest = matches[0] if matches else None
     dist_arcmin = nearest.get("distance_arcmin", 0.0) if nearest else None
 
     return {
         "status": "success",
-        "query": {"ra": ra, "dec": dec, "radius_deg": radius_deg},
+        "query": {"ra": ra, "dec": dec, "radius_deg": r_val},
         "count": len(matches),
         "nearest_candidate": nearest,
         "distance_arcmin": dist_arcmin,

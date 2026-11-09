@@ -8,7 +8,7 @@ from app.domain.services.astro_calculator import AstroCalculator
 class DuckDBCandidateRepository:
     """
     Repositorio de Infraestructura: Maneja el almacenamiento columnar de alto rendimiento
-    usando DuckDB con soporte nativo para Parquet y fallback sintético en memoria.
+    usando DuckDB con soporte nativo para Parquet, sandbox de seguridad y fallback sintético en memoria.
     """
 
     def __init__(self, parquet_path: str = "data/spherex_candidates.parquet", db_path: str = ":memory:"):
@@ -23,7 +23,7 @@ class DuckDBCandidateRepository:
         return self._connection
 
     def _initialize_storage(self) -> None:
-        """Inicializa la tabla candidates cargando desde Parquet o sembrando datos en memoria."""
+        """Inicializa la tabla candidates cargando desde Parquet y activa sandbox de seguridad."""
         con = self.get_connection()
         if os.path.exists(self.parquet_path):
             con.execute(
@@ -34,6 +34,12 @@ class DuckDBCandidateRepository:
             count = con.execute("SELECT count(*) FROM candidates").fetchone()[0]
             if count == 0:
                 self._seed_synthetic_catalog(con)
+
+        # Sandbox de seguridad: Desactivar acceso externo al sistema de archivos tras el montaje
+        try:
+            con.execute("SET enable_external_access = false;")
+        except Exception:
+            pass
 
     def _seed_synthetic_catalog(self, con: duckdb.DuckDBPyConnection) -> None:
         """Siembra candidatos astrofísicos iniciales con 102 bandas y WCS calibrado."""
@@ -107,15 +113,49 @@ class DuckDBCandidateRepository:
             return results
 
     def search_by_cone(self, ra: float, dec: float, radius_deg: float = 1.0, limit: int = 5) -> List[Dict[str, Any]]:
-        """Busca candidatos en un cono espacial alrededor de (ra, dec) en grados."""
-        candidates = self.query_candidates(limit=100)
-        matches = []
-        for c in candidates:
-            shift = AstroCalculator.calculate_angular_shift_arcsec(ra, dec, c["ra_e1"], c["dec_e1"])
-            dist_deg = shift / 3600.0
-            if dist_deg <= radius_deg:
-                c_copy = dict(c)
-                c_copy["distance_arcmin"] = round(dist_deg * 60.0, 2)
-                matches.append(c_copy)
-        matches.sort(key=lambda x: x["distance_arcmin"])
-        return matches[:limit]
+        """
+        Busca candidatos en un cono espacial alrededor de (ra, dec) en grados usando
+        fórmula esférica de Haversine exacta con wrap-around del meridiano 0°/360° en DuckDB.
+        """
+        con = self.get_connection()
+        cols = [c[0] for c in con.execute("DESCRIBE candidates").fetchall()]
+
+        if "ra_e1" in cols:
+            # Consulta parametrizada en SQL nativo DuckDB
+            query = """
+                SELECT *,
+                    DEGREES(2.0 * ASIN(SQRT(
+                        POWER(SIN(RADIANS(dec_e1 - ?) / 2.0), 2) +
+                        COS(RADIANS(?)) * COS(RADIANS(dec_e1)) *
+                        POWER(SIN(RADIANS(LEAST(ABS(ra_e1 - ?), 360.0 - ABS(ra_e1 - ?))) / 2.0), 2)
+                    ))) AS dist_deg
+                FROM candidates
+                WHERE dist_deg <= ?
+                ORDER BY dist_deg ASC
+                LIMIT ?
+            """
+            cursor = con.execute(query, [dec, dec, ra, ra, radius_deg, limit])
+            col_names = [desc[0] for desc in cursor.description]
+            rows = cursor.fetchall()
+            matches = []
+            for row in rows:
+                d = dict(zip(col_names, row))
+                dist_deg = d.pop("dist_deg", 0.0)
+                d["distance_arcmin"] = round(dist_deg * 60.0, 2)
+                if isinstance(d.get("wavelength_microns_range"), (list, tuple)):
+                    d["wavelength_microns_range"] = tuple(d["wavelength_microns_range"])
+                if isinstance(d.get("spectral_bands"), (list, tuple)):
+                    d["spectral_bands"] = list(d["spectral_bands"])
+                matches.append(d)
+            return matches
+        else:
+            candidates = self.query_candidates(limit=100)
+            matches = []
+            for c in candidates:
+                dist_deg = AstroCalculator.calculate_haversine_distance_deg(ra, dec, c["ra_e1"], c["dec_e1"])
+                if dist_deg <= radius_deg:
+                    c_copy = dict(c)
+                    c_copy["distance_arcmin"] = round(dist_deg * 60.0, 2)
+                    matches.append(c_copy)
+            matches.sort(key=lambda x: x["distance_arcmin"])
+            return matches[:limit]

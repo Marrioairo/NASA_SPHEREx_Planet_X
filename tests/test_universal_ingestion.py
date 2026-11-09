@@ -57,3 +57,4 @@ def test_api_hot_search_endpoint():
     assert match is not None
     assert "SPHEREX_BARNARD" in match["object_id"]
     assert result["distance_arcmin"] < 10.0
+

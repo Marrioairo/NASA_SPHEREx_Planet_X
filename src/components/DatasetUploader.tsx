@@ -84,11 +84,23 @@ export const DatasetUploader: React.FC<DatasetUploaderProps> = ({ onDatasetLoade
     return results;
   };
 
+  const MAX_FILE_SIZE_BYTES = 50 * 1024 * 1024; // 50 MB
+
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
     setFileName(file.name);
+
+    // Guard de Seguridad: Evitar colapso de memoria en el navegador
+    if (file.size > MAX_FILE_SIZE_BYTES) {
+      setStatusMessage({
+        text: "El archivo excede el límite de 50 MB",
+        isError: true,
+      });
+      return;
+    }
+
     const reader = new FileReader();
 
     reader.onload = (event) => {
@@ -104,9 +116,17 @@ export const DatasetUploader: React.FC<DatasetUploaderProps> = ({ onDatasetLoade
         }
 
         if (candidates.length > 0) {
+          // Protección DOM a 60 FPS: Si excede 100 candidatos, priorizar los de mayor movimiento propio
+          const originalCount = candidates.length;
+          if (candidates.length > 100) {
+            candidates.sort((a, b) => (b.shift_arcsec || 0) - (a.shift_arcsec || 0));
+            candidates = candidates.slice(0, 100);
+          }
+
           onDatasetLoaded(candidates);
+          const capNote = originalCount > 100 ? ` (optimizados 100 con mayor desplazamiento)` : "";
           setStatusMessage({
-            text: `¡Éxito! ${candidates.length} objetos cargados desde '${file.name}'.`,
+            text: `¡Éxito! ${candidates.length} objetos cargados desde '${file.name}'${capNote}.`,
             isError: false,
           });
         } else {

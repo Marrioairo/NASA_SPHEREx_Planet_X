@@ -2,7 +2,8 @@
 Ingestor Universal de Datos Oficiales para la Misión SPHEREx
 =============================================================
 Permite auto-descubrir y normalizar archivos CSV, TSV, Parquet, JSON o FITS
-liberados por la NASA, generando el dataset físico 'data/spherex_candidates.parquet'
+liberados por la NASA, con sanitización de columnas, blindaje DevSecOps,
+y generación del dataset físico 'data/spherex_candidates.parquet'
 con micro-recortes SVG vectoriales y las 102 bandas fotométricas.
 """
 
@@ -10,6 +11,8 @@ import os
 import sys
 import csv
 import json
+import math
+import re
 import argparse
 from typing import List, Dict, Any, Optional
 
@@ -27,6 +30,20 @@ ID_SYNONYMS = ["object_id", "source_name", "source_id", "id", "name", "designati
 TYPE_SYNONYMS = ["target_type", "classification", "class", "type", "category"]
 SHIFT_SYNONYMS = ["pm_total_arcsec", "shift_arcsec", "pm", "proper_motion", "pm_arcsec", "shift"]
 
+SUSPICIOUS_KEY_PATTERN = re.compile(r"^(__|drop|delete|table|schema)", re.IGNORECASE)
+
+def _sanitize_row_keys(row: Dict[str, Any]) -> Dict[str, Any]:
+    """Sanitiza las claves de un diccionario contra inyecciones y caracteres no alfanuméricos."""
+    sanitized: Dict[str, Any] = {}
+    for k, v in row.items():
+        if not k:
+            continue
+        clean_k = re.sub(r"[^a-zA-Z0-9_]", "", str(k).strip())
+        if SUSPICIOUS_KEY_PATTERN.match(clean_k):
+            continue
+        sanitized[clean_k] = v
+    return sanitized
+
 def _find_column_value(row: Dict[str, Any], synonyms: List[str], default: Any = None) -> Any:
     """Busca el valor en un diccionario ignorando mayúsculas, espacios y guiones bajos."""
     normalized_keys = {k.strip().lower().replace("-", "_"): k for k in row.keys()}
@@ -43,13 +60,29 @@ class UniversalDatasetIngestor:
         pass
 
     def ingest_records(self, raw_rows: List[Dict[str, Any]], output_path: str = "data/spherex_candidates.parquet") -> int:
-        """Normaliza una lista de diccionarios y genera el archivo Parquet."""
+        """Normaliza una lista de diccionarios, filtra anomalías y genera el archivo Parquet."""
         candidates_data: List[Dict[str, Any]] = []
 
-        for idx, row in enumerate(raw_rows):
+        for idx, uncleaned_row in enumerate(raw_rows):
+            row = _sanitize_row_keys(uncleaned_row)
+
+            # Extraer y validar RA y Dec
+            raw_ra = _find_column_value(row, RA_SYNONYMS, None)
+            raw_dec = _find_column_value(row, DEC_SYNONYMS, None)
+
+            try:
+                ra_val = float(raw_ra) if raw_ra is not None else (180.0 + idx * 0.1)
+                dec_val = float(raw_dec) if raw_dec is not None else (0.0 + idx * 0.1)
+            except (ValueError, TypeError):
+                continue
+
+            # Invariantes astrofísicas obligatorias: rechazar NaN, Inf o fuera de rango
+            if math.isnan(ra_val) or math.isinf(ra_val) or not (0.0 <= ra_val <= 360.0):
+                continue
+            if math.isnan(dec_val) or math.isinf(dec_val) or not (-90.0 <= dec_val <= 90.0):
+                continue
+
             obj_id = str(_find_column_value(row, ID_SYNONYMS, f"SPHEREX_SRC_{idx+1:03d}")).strip()
-            ra_val = float(_find_column_value(row, RA_SYNONYMS, 180.0 + idx * 0.1))
-            dec_val = float(_find_column_value(row, DEC_SYNONYMS, 0.0 + idx * 0.1))
             raw_type = str(_find_column_value(row, TYPE_SYNONYMS, "stars")).strip().lower()
 
             # Normalizar categoría
@@ -72,22 +105,31 @@ class UniversalDatasetIngestor:
             # Movimiento propio o shift
             shift_val = _find_column_value(row, SHIFT_SYNONYMS)
             if shift_val is not None:
-                shift_arcsec = float(shift_val)
-                # Deducir desplazamiento de coordenadas entre épocas
+                try:
+                    shift_arcsec = float(shift_val)
+                except (ValueError, TypeError):
+                    shift_arcsec = 0.5
                 delta_deg = shift_arcsec / 3600.0
                 ra2 = round((ra_val + delta_deg * 0.7) % 360.0, 5)
                 dec2 = round(max(-89.9, min(89.9, dec_val + delta_deg * 0.7)), 5)
             else:
-                ra2 = float(row.get("ra_e2", ra_val + 0.0001))
-                dec2 = float(row.get("dec_e2", dec_val + 0.0001))
+                try:
+                    ra2 = float(row.get("ra_e2", ra_val + 0.0001))
+                    dec2 = float(row.get("dec_e2", dec_val + 0.0001))
+                except (ValueError, TypeError):
+                    ra2 = (ra_val + 0.0001) % 360.0
+                    dec2 = dec_val + 0.0001
                 shift_arcsec = round(calculate_angular_shift_arcsec(ra_val, dec_val, ra2, dec2), 2)
 
             # Bandas espectrales (102 canales)
             if "spectral_bands" in row and isinstance(row["spectral_bands"], list) and len(row["spectral_bands"]) == 102:
                 bands = [float(b) for b in row["spectral_bands"]]
             else:
-                w1_flux = float(row.get("w1_flux", 1.0))
-                w2_flux = float(row.get("w2_flux", 1.2))
+                try:
+                    w1_flux = float(row.get("w1_flux", 1.0))
+                    w2_flux = float(row.get("w2_flux", 1.2))
+                except (ValueError, TypeError):
+                    w1_flux, w2_flux = 1.0, 1.2
                 bands = build_102_spectrum(target_type, w1_flux, w2_flux)
 
             tile_e1 = make_sky_svg(90, 100, color, f"{obj_id} (E1)")
@@ -106,6 +148,9 @@ class UniversalDatasetIngestor:
                 tile_e2_webp=tile_e2
             )
             candidates_data.append(cand.model_dump())
+
+        if not candidates_data:
+            return 0
 
         # Guardar en DuckDB Parquet
         os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
@@ -135,33 +180,36 @@ class UniversalDatasetIngestor:
         return len(candidates_data)
 
     def ingest_file(self, input_path: str, output_path: str = "data/spherex_candidates.parquet") -> int:
-        """Lee un archivo heterogéneo y lo procesa."""
-        if not os.path.exists(input_path):
+        """Lee un archivo heterogéneo y lo procesa con validación de rutas segura."""
+        resolved_input = os.path.abspath(input_path)
+        if not os.path.exists(resolved_input):
             raise FileNotFoundError(f"Archivo de entrada no existe: {input_path}")
+        if not os.path.isfile(resolved_input):
+            raise ValueError(f"Ruta no corresponde a un archivo regular: {input_path}")
 
-        ext = os.path.splitext(input_path)[1].lower()
+        ext = os.path.splitext(resolved_input)[1].lower()
 
         if ext in [".csv", ".tsv", ".ecsv", ".txt"]:
             delimiter = "\t" if ext == ".tsv" else ","
-            with open(input_path, mode="r", encoding="utf-8", errors="replace") as f:
+            with open(resolved_input, mode="r", encoding="utf-8", errors="replace") as f:
                 reader = csv.DictReader(f, delimiter=delimiter)
                 rows = [dict(r) for r in reader]
                 return self.ingest_records(rows, output_path)
 
         elif ext == ".json":
-            with open(input_path, mode="r", encoding="utf-8") as f:
+            with open(resolved_input, mode="r", encoding="utf-8") as f:
                 data = json.load(f)
                 rows = data if isinstance(data, list) else data.get("candidates", [])
                 return self.ingest_records(rows, output_path)
 
         elif ext == ".parquet":
             con = duckdb.connect(database=":memory:")
-            rows = con.execute(f"SELECT * FROM read_parquet('{input_path}')").df().to_dict(orient="records")
+            rows = con.execute(f"SELECT * FROM read_parquet('{resolved_input}')").df().to_dict(orient="records")
             return self.ingest_records(rows, output_path)
 
         elif ext in [".fits", ".fit"]:
             from app.infrastructure.astro.fits_reader import FitsReader
-            fits_info = FitsReader.read_fits_header_and_data(input_path)
+            fits_info = FitsReader.read_fits_header_and_data(resolved_input)
             row = {
                 "object_id": fits_info["object_id"],
                 "ra": fits_info["ra"],
