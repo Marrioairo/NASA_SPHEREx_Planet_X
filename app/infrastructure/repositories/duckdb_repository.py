@@ -1,5 +1,6 @@
 import os
 import json
+import math
 from typing import List, Dict, Any, Optional
 import duckdb
 from app.domain.models import SpherexCandidate
@@ -8,7 +9,8 @@ from app.domain.services.astro_calculator import AstroCalculator
 class DuckDBCandidateRepository:
     """
     Repositorio de Infraestructura: Maneja el almacenamiento columnar de alto rendimiento
-    usando DuckDB con soporte nativo para Parquet, sandbox de seguridad y fallback sintético en memoria.
+    usando DuckDB con soporte nativo para Parquet, sandbox de seguridad, límites de memoria HPC
+    y fallback sintético en memoria.
     """
 
     def __init__(self, parquet_path: str = "data/spherex_candidates.parquet", db_path: str = ":memory:"):
@@ -23,8 +25,17 @@ class DuckDBCandidateRepository:
         return self._connection
 
     def _initialize_storage(self) -> None:
-        """Inicializa la tabla candidates cargando desde Parquet y activa sandbox de seguridad."""
+        """Inicializa la tabla candidates cargando desde Parquet y activa sandbox y optimización HPC."""
         con = self.get_connection()
+
+        # Configuración de rendimiento HPC y control de memoria para datasets masivos
+        try:
+            con.execute("PRAGMA threads = 4;")
+            con.execute("PRAGMA max_memory = '4GB';")
+            con.execute("PRAGMA preserve_insertion_order = false;")
+        except Exception:
+            pass
+
         if os.path.exists(self.parquet_path):
             con.execute(
                 f"CREATE TABLE IF NOT EXISTS candidates AS SELECT * FROM read_parquet('{self.parquet_path}')"
@@ -115,14 +126,41 @@ class DuckDBCandidateRepository:
     def search_by_cone(self, ra: float, dec: float, radius_deg: float = 1.0, limit: int = 5) -> List[Dict[str, Any]]:
         """
         Busca candidatos en un cono espacial alrededor de (ra, dec) en grados usando
-        fórmula esférica de Haversine exacta con wrap-around del meridiano 0°/360° en DuckDB.
+        pre-filtrado por Bounding Box O(1) y fórmula esférica de Haversine exacta
+        con wrap-around del meridiano 0°/360° en DuckDB.
         """
         con = self.get_connection()
         cols = [c[0] for c in con.execute("DESCRIBE candidates").fetchall()]
 
         if "ra_e1" in cols:
-            # Consulta parametrizada en SQL nativo DuckDB
-            query = """
+            dec_min = max(-90.0, dec - radius_deg)
+            dec_max = min(90.0, dec + radius_deg)
+
+            # Cálculo de ensanchamiento de RA en altas declinaciones
+            max_abs_dec = max(abs(dec_min), abs(dec_max))
+            cos_dec = math.cos(math.radians(max_abs_dec))
+            delta_ra = radius_deg / max(cos_dec, 0.05)
+
+            # Construcción de filtro Bounding Box adaptativo
+            if delta_ra >= 180.0:
+                # Cerca de los polos celestes: abarca todo el círculo horario RA
+                spatial_filter = "dec_e1 BETWEEN ? AND ?"
+                filter_params = [dec_min, dec_max]
+            elif ra - delta_ra < 0.0 or ra + delta_ra > 360.0:
+                # Wrap-around en el meridiano 0°/360°
+                ra_min = (ra - delta_ra) % 360.0
+                ra_max = (ra + delta_ra) % 360.0
+                spatial_filter = "dec_e1 BETWEEN ? AND ? AND (ra_e1 >= ? OR ra_e1 <= ?)"
+                filter_params = [dec_min, dec_max, ra_min, ra_max]
+            else:
+                # Intervalo estándar sin wrap-around
+                ra_min = ra - delta_ra
+                ra_max = ra + delta_ra
+                spatial_filter = "dec_e1 BETWEEN ? AND ? AND ra_e1 BETWEEN ? AND ?"
+                filter_params = [dec_min, dec_max, ra_min, ra_max]
+
+            # Consulta combinada Bounding Box + Haversine Exacto
+            query = f"""
                 SELECT *,
                     DEGREES(2.0 * ASIN(SQRT(
                         POWER(SIN(RADIANS(dec_e1 - ?) / 2.0), 2) +
@@ -130,11 +168,13 @@ class DuckDBCandidateRepository:
                         POWER(SIN(RADIANS(LEAST(ABS(ra_e1 - ?), 360.0 - ABS(ra_e1 - ?))) / 2.0), 2)
                     ))) AS dist_deg
                 FROM candidates
-                WHERE dist_deg <= ?
+                WHERE {spatial_filter}
+                  AND dist_deg <= ?
                 ORDER BY dist_deg ASC
                 LIMIT ?
             """
-            cursor = con.execute(query, [dec, dec, ra, ra, radius_deg, limit])
+            exec_params = [dec, dec, ra, ra] + filter_params + [radius_deg, limit]
+            cursor = con.execute(query, exec_params)
             col_names = [desc[0] for desc in cursor.description]
             rows = cursor.fetchall()
             matches = []

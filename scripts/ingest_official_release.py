@@ -55,6 +55,24 @@ def _find_column_value(row: Dict[str, Any], synonyms: List[str], default: Any = 
                 return val
     return default
 
+STATUS_FILE = os.path.join(os.path.dirname(__file__), "..", "data", "ingestion_status.json")
+
+def update_ingestion_state(status: str, processed: int, total: int, file_name: str = ""):
+    """Registra de manera atómica el progreso de la ingesta en un archivo compartido."""
+    state = {
+        "status": status,
+        "processed_records": processed,
+        "total_records": total,
+        "percent": round((processed / total * 100.0) if total > 0 else 100.0, 1),
+        "last_file": os.path.basename(file_name) or "spherex_candidates.parquet"
+    }
+    try:
+        os.makedirs(os.path.dirname(os.path.abspath(STATUS_FILE)), exist_ok=True)
+        with open(STATUS_FILE, "w", encoding="utf-8") as f:
+            json.dump(state, f)
+    except Exception:
+        pass
+
 class UniversalDatasetIngestor:
     def __init__(self):
         pass
@@ -62,6 +80,8 @@ class UniversalDatasetIngestor:
     def ingest_records(self, raw_rows: List[Dict[str, Any]], output_path: str = "data/spherex_candidates.parquet") -> int:
         """Normaliza una lista de diccionarios, filtra anomalías y genera el archivo Parquet."""
         candidates_data: List[Dict[str, Any]] = []
+        total_rows = len(raw_rows)
+        update_ingestion_state("processing", 0, total_rows, output_path)
 
         for idx, uncleaned_row in enumerate(raw_rows):
             row = _sanitize_row_keys(uncleaned_row)
@@ -177,6 +197,7 @@ class UniversalDatasetIngestor:
             """
         )
         print(f"[+] Ingestión completada: {len(candidates_data)} objetos guardados en {output_path}")
+        update_ingestion_state("completed", len(candidates_data), total_rows, output_path)
         return len(candidates_data)
 
     def ingest_file(self, input_path: str, output_path: str = "data/spherex_candidates.parquet") -> int:

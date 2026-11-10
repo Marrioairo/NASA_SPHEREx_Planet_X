@@ -26,3 +26,12 @@ def test_root_serves_public_web_tool():
     response = serve_spa_index()
     assert response.status_code == 200
     assert "text/html" in response.media_type or hasattr(response, "path")
+
+def test_ingestion_status_endpoint():
+    """Verifica que /api/ingest/status reporte el progreso y estado de ingesta en tiempo real."""
+    from app.main import get_ingestion_status
+    status = get_ingestion_status()
+    assert "status" in status
+    assert "processed_records" in status
+    assert "percent" in status
+    assert status["percent"] >= 0.0

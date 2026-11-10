@@ -40,3 +40,4 @@ services:
 volumes:
   spherex_data:
     driver: local
+
