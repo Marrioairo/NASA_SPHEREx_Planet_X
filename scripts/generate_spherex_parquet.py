@@ -230,6 +230,8 @@ def build_parquet(output_path: str = "data/spherex_candidates.parquet") -> None:
         )
         candidates_data.append(cand.model_dump())
 
+    tmp_output = output_path + ".tmp"
+    tmp_output_sql = tmp_output.replace("\\", "/")
     con = duckdb.connect(database=":memory:")
     con.execute("CREATE TABLE items AS SELECT unnest(?::JSON[]) AS data", [candidates_data])
     con.execute(
@@ -249,9 +251,12 @@ def build_parquet(output_path: str = "data/spherex_candidates.parquet") -> None:
                 data->>'tile_e1_webp' AS tile_e1_webp,
                 data->>'tile_e2_webp' AS tile_e2_webp
             FROM items
-        ) TO '{output_path}' (FORMAT PARQUET)
+            ORDER BY (data->>'dec_e1')::DOUBLE ASC, (data->>'ra_e1')::DOUBLE ASC
+        ) TO '{tmp_output_sql}' (FORMAT PARQUET)
         """
     )
+    con.close()
+    os.replace(tmp_output, output_path)
     print(f"[+] Dataset Parquet hibrido (85% AllWISE / 15% Control) generado en: {output_path}")
 
 if __name__ == "__main__":

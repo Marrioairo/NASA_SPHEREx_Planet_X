@@ -28,10 +28,17 @@ class DuckDBCandidateRepository:
         """Inicializa la tabla candidates cargando desde Parquet y activa sandbox y optimización HPC."""
         con = self.get_connection()
 
-        # Configuración de rendimiento HPC y control de memoria para datasets masivos
+        # Configuración de rendimiento y protección de recursos para host local
         try:
-            con.execute("PRAGMA threads = 4;")
-            con.execute("PRAGMA max_memory = '4GB';")
+            threads = int(os.getenv("DUCKDB_THREADS", "2"))
+            max_mem = os.getenv("DUCKDB_MAX_MEMORY", "512MB")
+            temp_dir = os.path.normpath("./data/duckdb_tmp")
+            os.makedirs(temp_dir, exist_ok=True)
+            temp_dir_sql = temp_dir.replace("\\", "/")
+
+            con.execute(f"PRAGMA threads = {threads};")
+            con.execute(f"PRAGMA max_memory = '{max_mem}';")
+            con.execute(f"PRAGMA temp_directory = '{temp_dir_sql}';")
             con.execute("PRAGMA preserve_insertion_order = false;")
         except Exception:
             pass
@@ -136,28 +143,28 @@ class DuckDBCandidateRepository:
             dec_min = max(-90.0, dec - radius_deg)
             dec_max = min(90.0, dec + radius_deg)
 
-            # Cálculo de ensanchamiento de RA en altas declinaciones
-            max_abs_dec = max(abs(dec_min), abs(dec_max))
-            cos_dec = math.cos(math.radians(max_abs_dec))
-            delta_ra = radius_deg / max(cos_dec, 0.05)
-
-            # Construcción de filtro Bounding Box adaptativo
-            if delta_ra >= 180.0:
-                # Cerca de los polos celestes: abarca todo el círculo horario RA
+            # Protección polar estricta: cerca de los polos (>= 89°), RA cubre los 360° sin dividir por cos(90°)
+            if abs(dec) + radius_deg >= 89.0:
                 spatial_filter = "dec_e1 BETWEEN ? AND ?"
                 filter_params = [dec_min, dec_max]
-            elif ra - delta_ra < 0.0 or ra + delta_ra > 360.0:
-                # Wrap-around en el meridiano 0°/360°
-                ra_min = (ra - delta_ra) % 360.0
-                ra_max = (ra + delta_ra) % 360.0
-                spatial_filter = "dec_e1 BETWEEN ? AND ? AND (ra_e1 >= ? OR ra_e1 <= ?)"
-                filter_params = [dec_min, dec_max, ra_min, ra_max]
             else:
-                # Intervalo estándar sin wrap-around
-                ra_min = ra - delta_ra
-                ra_max = ra + delta_ra
-                spatial_filter = "dec_e1 BETWEEN ? AND ? AND ra_e1 BETWEEN ? AND ?"
-                filter_params = [dec_min, dec_max, ra_min, ra_max]
+                max_abs_dec = max(abs(dec_min), abs(dec_max))
+                cos_dec = math.cos(math.radians(max_abs_dec))
+                delta_ra = radius_deg / max(cos_dec, 0.05)
+
+                if delta_ra >= 180.0:
+                    spatial_filter = "dec_e1 BETWEEN ? AND ?"
+                    filter_params = [dec_min, dec_max]
+                elif ra - delta_ra < 0.0 or ra + delta_ra > 360.0:
+                    ra_min = (ra - delta_ra) % 360.0
+                    ra_max = (ra + delta_ra) % 360.0
+                    spatial_filter = "dec_e1 BETWEEN ? AND ? AND (ra_e1 >= ? OR ra_e1 <= ?)"
+                    filter_params = [dec_min, dec_max, ra_min, ra_max]
+                else:
+                    ra_min = ra - delta_ra
+                    ra_max = ra + delta_ra
+                    spatial_filter = "dec_e1 BETWEEN ? AND ? AND ra_e1 BETWEEN ? AND ?"
+                    filter_params = [dec_min, dec_max, ra_min, ra_max]
 
             # Consulta combinada Bounding Box + Haversine Exacto
             query = f"""

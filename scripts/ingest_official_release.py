@@ -55,7 +55,7 @@ def _find_column_value(row: Dict[str, Any], synonyms: List[str], default: Any = 
                 return val
     return default
 
-STATUS_FILE = os.path.join(os.path.dirname(__file__), "..", "data", "ingestion_status.json")
+STATUS_FILE = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "data", "ingestion_status.json"))
 
 def update_ingestion_state(status: str, processed: int, total: int, file_name: str = ""):
     """Registra de manera atómica el progreso de la ingesta en un archivo compartido."""
@@ -172,8 +172,10 @@ class UniversalDatasetIngestor:
         if not candidates_data:
             return 0
 
-        # Guardar en DuckDB Parquet
+        # Guardar en DuckDB Parquet con ordenación ZoneMap y reemplazo atómico
         os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
+        tmp_output = output_path + ".tmp"
+        tmp_output_sql = tmp_output.replace("\\", "/")
         con = duckdb.connect(database=":memory:")
         con.execute("CREATE TABLE items AS SELECT unnest(?::JSON[]) AS data", [candidates_data])
         con.execute(
@@ -193,9 +195,12 @@ class UniversalDatasetIngestor:
                     data->>'tile_e1_webp' AS tile_e1_webp,
                     data->>'tile_e2_webp' AS tile_e2_webp
                 FROM items
-            ) TO '{output_path}' (FORMAT PARQUET)
+                ORDER BY (data->>'dec_e1')::DOUBLE ASC, (data->>'ra_e1')::DOUBLE ASC
+            ) TO '{tmp_output_sql}' (FORMAT PARQUET)
             """
         )
+        con.close()
+        os.replace(tmp_output, output_path)
         print(f"[+] Ingestión completada: {len(candidates_data)} objetos guardados en {output_path}")
         update_ingestion_state("completed", len(candidates_data), total_rows, output_path)
         return len(candidates_data)
