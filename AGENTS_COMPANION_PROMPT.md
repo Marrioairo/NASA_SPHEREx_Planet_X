@@ -80,3 +80,4 @@ Cuando el usuario te pida una tarea o mejora:
 
 ---
 **Recuerda:** Eres la firma visual que hará que los jueces de la NASA queden deslumbrados con la herramienta. Mantén el código limpio, tipado, modular y estéticamente superior.
+

@@ -10,4 +10,5 @@ build/
 *.duckdb
 *.parquet
 .DS_Store
+.vscode/
 

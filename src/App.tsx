@@ -112,37 +112,89 @@ export const App: React.FC = () => {
   const filtered = filter === "all" ? candidates : candidates.filter((c) => c.target_type === filter);
 
   return (
-    <main className="min-h-screen bg-black text-slate-100 p-6" style={{ minHeight: '100vh', backgroundColor: '#000', color: '#f1f5f9', padding: '1.5rem', fontFamily: 'system-ui, sans-serif' }}>
-      <div className="max-w-4xl mx-auto" style={{ maxWidth: '56rem', margin: '0 auto' }}>
+    <main className="jpl-cosmic-bg min-h-screen text-slate-100 p-4 sm:p-6" style={{ minHeight: '100vh', backgroundColor: '#020617', color: '#f1f5f9', padding: '1.5rem', fontFamily: 'system-ui, sans-serif' }}>
+      <div className="max-w-4xl mx-auto" style={{ maxWidth: '58rem', margin: '0 auto' }}>
+
+        {/* Barra Táctica Superior: Telemetría de Misión NASA JPL */}
+        <div style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          gap: '0.75rem',
+          padding: '0.5rem 1rem',
+          backgroundColor: '#0b0f19',
+          border: '1px solid #1e293b',
+          borderRadius: '0.5rem',
+          marginBottom: '1.25rem',
+          fontFamily: 'ui-monospace, "SF Mono", monospace',
+          fontSize: '0.75rem',
+          color: '#94a3b8'
+        }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+            <span className="jpl-live-dot" style={{ backgroundColor: '#10b981', color: '#10b981' }}></span>
+            <span style={{ color: '#e2e8f0', fontWeight: 600 }}>DSN LINK: ACTIVE</span>
+            <span style={{ color: '#475569' }}>|</span>
+            <span style={{ color: '#38bdf8' }}>SPHEREx ORBIT (L2 HALO)</span>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+            <span>SPECTRA: <strong style={{ color: '#38bdf8' }}>102 BANDS (0.75–5.0 μm)</strong></span>
+            <span style={{ color: '#475569' }}>|</span>
+            <span>ENGINE: <strong style={{ color: '#10b981' }}>DUCKDB (0 VRAM)</strong></span>
+          </div>
+        </div>
+
+        {/* Encabezado Principal y Selector de Categoría */}
         <header className="flex flex-wrap justify-between items-center mb-6 gap-4" style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem', gap: '1rem' }}>
           <div>
-            <h1 className="text-2xl font-bold tracking-tight" style={{ fontSize: '1.5rem', fontWeight: 700, margin: 0, color: '#f8fafc' }}>
-              NASA SPHEREx & Planet X Explorer
-            </h1>
-            <p className="text-xs text-slate-400" style={{ fontSize: '0.75rem', color: '#94a3b8', margin: '0.25rem 0 0 0' }}>
-               Detección temporal en 102 bandas infrarrojas (0.75 – 5.0 μm) | NASA Space Apps Challenge
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+              <div style={{
+                width: '10px',
+                height: '10px',
+                borderRadius: '2px',
+                background: 'linear-gradient(135deg, #38bdf8, #f43f5e)'
+              }}></div>
+              <h1 className="text-2xl font-bold tracking-tight" style={{ fontSize: '1.6rem', fontWeight: 700, margin: 0, color: '#f8fafc', letterSpacing: '-0.02em' }}>
+                NASA SPHEREx & Planet X Explorer
+              </h1>
+            </div>
+            <p className="text-xs text-slate-400" style={{ fontSize: '0.8rem', color: '#94a3b8', margin: '0.35rem 0 0 0' }}>
+              Inspección astrométrica temporal en 102 bandas infrarrojas | Clyde Tombaugh Comparator | NASA Space Apps Challenge 2026
             </p>
           </div>
 
-          <select
-            data-testid="category-filter"
-            value={filter}
-            onChange={(e) => {
-              const nextFilter = e.target.value as TargetClass | "all";
-              setFilter(nextFilter);
-              const nextList = nextFilter === "all" ? candidates : candidates.filter((c) => c.target_type === nextFilter);
-              if (nextList.length > 0) handleSelectCandidate(nextList[0]);
-            }}
-            className="bg-slate-900 border border-slate-700 text-sm rounded-lg px-3 py-2 text-slate-200"
-            style={{ backgroundColor: '#0f172a', border: '1px solid #334155', fontSize: '0.875rem', borderRadius: '0.5rem', padding: '0.5rem 0.75rem', color: '#e2e8f0' }}
-          >
-            <option value="all">Todos los Objetos</option>
-            <option value="planet_x">Planet X Candidates</option>
-            <option value="brown_dwarfs">Brown Dwarfs</option>
-            <option value="asteroids">Asteroids</option>
-            <option value="comets">Comets</option>
-            <option value="stars">Stars</option>
-          </select>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+            <span style={{ fontSize: '0.75rem', fontFamily: 'monospace', color: '#64748b' }}>FILTER:</span>
+            <select
+              data-testid="category-filter"
+              value={filter}
+              onChange={(e) => {
+                const nextFilter = e.target.value as TargetClass | "all";
+                setFilter(nextFilter);
+                const nextList = nextFilter === "all" ? candidates : candidates.filter((c) => c.target_type === nextFilter);
+                if (nextList.length > 0) handleSelectCandidate(nextList[0]);
+              }}
+              className="bg-slate-900 border border-slate-700 text-sm rounded-lg px-3 py-2 text-slate-200"
+              style={{
+                backgroundColor: '#0f172a',
+                border: '1px solid #334155',
+                fontSize: '0.85rem',
+                borderRadius: '0.5rem',
+                padding: '0.5rem 0.85rem',
+                color: '#e2e8f0',
+                cursor: 'pointer',
+                boxShadow: '0 2px 8px rgba(0, 0, 0, 0.4)',
+                fontFamily: 'ui-monospace, monospace'
+              }}
+            >
+              <option value="all">TODOS LOS OBJETOS ({candidates.length})</option>
+              <option value="planet_x">PLANET X CANDIDATES</option>
+              <option value="brown_dwarfs">BROWN DWARFS (ENANAS MARRONES)</option>
+              <option value="asteroids">ASTEROIDS (ASTEROIDES)</option>
+              <option value="comets">COMETS (COMETAS)</option>
+              <option value="stars">STARS (ESTRELLAS / CALIBRACIÓN)</option>
+            </select>
+          </div>
         </header>
 
         {/* Importador Universal de Datos Oficiales de la NASA */}
@@ -160,7 +212,7 @@ export const App: React.FC = () => {
           selectedCandidateId={selected.object_id}
         />
 
-        {/* Mapa Celeste Global */}
+        {/* Mapa Celeste Global con Proyección Ecuatorial */}
         <AllSkyMap
           candidates={filtered}
           selectedId={selected.object_id}
@@ -173,6 +225,25 @@ export const App: React.FC = () => {
             <SpherexVisualizer candidate={selected} />
           </div>
         )}
+
+        {/* Pie de Página Táctico */}
+        <footer style={{
+          marginTop: '2.5rem',
+          paddingTop: '1rem',
+          borderTop: '1px solid #1e293b',
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          gap: '0.5rem',
+          fontSize: '0.75rem',
+          fontFamily: 'ui-monospace, monospace',
+          color: '#64748b'
+        }}>
+          <div>NASA Space Apps 2026 | Mission Status: <span style={{ color: '#10b981' }}>OPERATIONAL</span></div>
+          <div>AllWISE Calibrated Hybrid Pipeline | Haversine Spherical WCS</div>
+        </footer>
+
       </div>
     </main>
   );

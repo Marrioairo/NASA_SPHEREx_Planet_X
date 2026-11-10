@@ -55,6 +55,7 @@ export const SpherexVisualizer: React.FC<SpherexVisualizerProps> = ({
   const [isDiffMode, setIsDiffMode] = useState<boolean>(false);
   const [spectralMode, setSpectralMode] = useState<'102bands' | '6detectors'>('102bands');
   const [fovDeg, setFovDeg] = useState<number>(0.1);
+  const [hoveredBand, setHoveredBand] = useState<{ idx: number; wavelength: number; flux: number } | null>(null);
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   useEffect(() => {
@@ -144,49 +145,61 @@ export const SpherexVisualizer: React.FC<SpherexVisualizerProps> = ({
 
   return (
     <section
-      className="spherex-visualizer"
+      className="spherex-visualizer jpl-hud-panel"
       style={{
         display: 'flex',
         flexDirection: 'column',
-        gap: '1rem',
-        padding: '1.25rem',
-        fontFamily: 'system-ui, -apple-system, sans-serif',
-        color: '#e5e7eb',
-        backgroundColor: '#0b1020',
-        borderRadius: '0.75rem',
-        border: '1px solid #1f2937',
-        maxWidth: '720px',
+        gap: '1.25rem',
+        padding: '1.5rem',
+        fontFamily: 'ui-monospace, "SF Mono", monospace',
+        color: '#f8fafc',
+        backgroundColor: '#0b0f19',
+        borderRadius: '0.5rem',
+        border: '1px solid #1e293b',
+        maxWidth: '780px',
         margin: '0 auto',
+        position: 'relative'
       }}
       aria-label={`SPHEREx candidate ${candidate.object_id}`}
     >
-      {/* Header: object id, target type, shift, epoch badge */}
+      <div className="jpl-corner-accent jpl-corner-tl"></div>
+      <div className="jpl-corner-accent jpl-corner-tr"></div>
+      <div className="jpl-corner-accent jpl-corner-bl"></div>
+      <div className="jpl-corner-accent jpl-corner-br"></div>
+
+      {/* Header: Object ID, Target Type Badge, Shift, Current Epoch Badge, Bands Count Badge */}
       <header
         style={{
           display: 'flex',
           flexWrap: 'wrap',
           alignItems: 'center',
           gap: '0.5rem',
+          borderBottom: '1px solid #1e293b',
+          paddingBottom: '0.85rem'
         }}
       >
-        <h2
-          data-testid="object-id"
-          style={{ margin: 0, fontSize: '1.25rem', fontWeight: 700, color: '#67e8f9' }}
-        >
-          {candidate.object_id}
-        </h2>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+          <span style={{ color: isPlanetX ? '#f43f5e' : '#38bdf8' }}>✦</span>
+          <h2
+            data-testid="object-id"
+            style={{ margin: 0, fontSize: '1.35rem', fontWeight: 700, color: '#f8fafc', letterSpacing: '-0.01em' }}
+          >
+            {candidate.object_id}
+          </h2>
+        </div>
 
         <span
           data-testid="target-type-badge"
           style={{
-            padding: '0.2rem 0.6rem',
-            borderRadius: '9999px',
+            padding: '0.25rem 0.65rem',
+            borderRadius: '0.375rem',
             fontSize: '0.75rem',
             fontWeight: 700,
             textTransform: 'uppercase',
             letterSpacing: '0.05em',
-            backgroundColor: isPlanetX ? '#991b1b' : '#1e3a8a',
-            color: '#ffffff',
+            backgroundColor: isPlanetX ? 'rgba(244, 63, 94, 0.2)' : 'rgba(56, 189, 248, 0.15)',
+            border: isPlanetX ? '1px solid #f43f5e' : '1px solid #38bdf8',
+            color: isPlanetX ? '#f43f5e' : '#38bdf8',
           }}
         >
           {candidate.target_type}
@@ -195,12 +208,13 @@ export const SpherexVisualizer: React.FC<SpherexVisualizerProps> = ({
         <span
           data-testid="shift-display"
           style={{
-            padding: '0.2rem 0.6rem',
-            borderRadius: '9999px',
+            padding: '0.25rem 0.65rem',
+            borderRadius: '0.375rem',
             fontSize: '0.75rem',
             fontWeight: 600,
-            backgroundColor: isSignificantShift ? '#78350f' : '#1f2937',
-            color: '#fef3c7',
+            backgroundColor: isSignificantShift ? 'rgba(245, 158, 11, 0.15)' : 'rgba(30, 41, 59, 0.8)',
+            border: isSignificantShift ? '1px solid #f59e0b' : '1px solid #334155',
+            color: isSignificantShift ? '#fbbf24' : '#cbd5e1',
           }}
         >
           Shift: {formatNumber(candidate.shift_arcsec, 2)}″
@@ -209,12 +223,13 @@ export const SpherexVisualizer: React.FC<SpherexVisualizerProps> = ({
         <span
           data-testid="current-epoch-badge"
           style={{
-            padding: '0.2rem 0.6rem',
-            borderRadius: '9999px',
+            padding: '0.25rem 0.65rem',
+            borderRadius: '0.375rem',
             fontSize: '0.75rem',
             fontWeight: 700,
-            backgroundColor: isDiffMode ? '#b45309' : epoch === 1 ? '#065f46' : '#0369a1',
-            color: '#ffffff',
+            backgroundColor: isDiffMode ? 'rgba(217, 119, 6, 0.2)' : epoch === 1 ? 'rgba(16, 185, 129, 0.2)' : 'rgba(2, 132, 199, 0.2)',
+            border: isDiffMode ? '1px solid #f59e0b' : epoch === 1 ? '1px solid #10b981' : '1px solid #38bdf8',
+            color: isDiffMode ? '#fbbf24' : epoch === 1 ? '#34d399' : '#38bdf8',
           }}
         >
           {epochLabel}
@@ -224,11 +239,12 @@ export const SpherexVisualizer: React.FC<SpherexVisualizerProps> = ({
           data-testid="bands-count-badge"
           style={{
             marginLeft: 'auto',
-            padding: '0.2rem 0.6rem',
-            borderRadius: '9999px',
+            padding: '0.25rem 0.65rem',
+            borderRadius: '0.375rem',
             fontSize: '0.75rem',
             fontWeight: 600,
-            backgroundColor: '#312e81',
+            backgroundColor: 'rgba(99, 102, 241, 0.15)',
+            border: '1px solid #6366f1',
             color: '#c7d2fe',
           }}
         >
@@ -242,30 +258,36 @@ export const SpherexVisualizer: React.FC<SpherexVisualizerProps> = ({
           data-testid="planet-x-alert"
           role="alert"
           style={{
-            padding: '0.6rem 0.85rem',
-            borderRadius: '0.5rem',
-            backgroundColor: '#7f1d1d',
-            border: '1px solid #ef4444',
-            color: '#fee2e2',
+            padding: '0.65rem 0.95rem',
+            borderRadius: '0.375rem',
+            backgroundColor: 'rgba(244, 63, 94, 0.15)',
+            border: '1px solid #f43f5e',
+            color: '#fecdd3',
             fontWeight: 600,
-            fontSize: '0.875rem',
+            fontSize: '0.85rem',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '0.5rem'
           }}
         >
-          {isPlanetX
-            ? '⚠️ Alerta Planet X: Candidato anómalo transneptuniano detectado con firma IR fría.'
-            : `⚠️ Alerta: Desplazamiento significativo de ${formatNumber(
-                candidate.shift_arcsec,
-                2,
-              )}″ (≥ ${SIGNIFICANT_SHIFT_ARCSEC}″).`}
+          <span>⚠️</span>
+          <span>
+            {isPlanetX
+              ? 'Alerta Planet X: Candidato anómalo transneptuniano detectado con firma IR térmica y paralaje notable.'
+              : `Alerta: Desplazamiento significativo de ${formatNumber(
+                  candidate.shift_arcsec,
+                  2,
+                )}″ (≥ ${SIGNIFICANT_SHIFT_ARCSEC}″).`}
+          </span>
         </div>
       )}
 
-      {/* Blink comparator & Difference View */}
+      {/* Blink comparator & Optical Viewer with WCS Reticle */}
       <div
         style={{
           display: 'grid',
           gridTemplateColumns: 'minmax(0, 1fr)',
-          gap: '0.75rem',
+          gap: '0.85rem',
         }}
       >
         <div
@@ -273,13 +295,14 @@ export const SpherexVisualizer: React.FC<SpherexVisualizerProps> = ({
             position: 'relative',
             width: '100%',
             aspectRatio: '16 / 9',
-            backgroundColor: '#030712',
+            backgroundColor: '#020617',
             borderRadius: '0.5rem',
             overflow: 'hidden',
-            border: '1px solid #1f2937',
+            border: '1px solid #1e293b',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
+            boxShadow: 'inset 0 0 30px rgba(0,0,0,0.8)'
           }}
         >
           <img
@@ -294,48 +317,75 @@ export const SpherexVisualizer: React.FC<SpherexVisualizerProps> = ({
             }}
           />
 
-          {/* WCS coordinate overlay */}
+          {/* Cruz Filar / Retícula Táctica WCS */}
           <div
             style={{
               position: 'absolute',
-              bottom: '0.5rem',
-              left: '0.5rem',
-              padding: '0.3rem 0.6rem',
-              borderRadius: '0.375rem',
-              backgroundColor: 'rgba(0, 0, 0, 0.75)',
-              color: '#f9fafb',
-              fontSize: '0.75rem',
-              fontFamily: 'ui-monospace, monospace',
-              lineHeight: 1.4,
+              inset: 0,
               pointerEvents: 'none',
-              border: '1px solid rgba(255, 255, 255, 0.1)',
+              background: `
+                linear-gradient(to right, transparent calc(50% - 0.5px), rgba(56, 189, 248, 0.25) 50%, transparent calc(50% + 0.5px)),
+                linear-gradient(to bottom, transparent calc(50% - 0.5px), rgba(56, 189, 248, 0.25) 50%, transparent calc(50% + 0.5px))
+              `,
+            }}
+          ></div>
+          <div
+            style={{
+              position: 'absolute',
+              top: '50%',
+              left: '50%',
+              width: '40px',
+              height: '40px',
+              transform: 'translate(-50%, -50%)',
+              border: '1px solid rgba(56, 189, 248, 0.4)',
+              borderRadius: '50%',
+              pointerEvents: 'none'
+            }}
+          ></div>
+
+          {/* WCS Coordinate & Telemetry HUD Overlay */}
+          <div
+            style={{
+              position: 'absolute',
+              bottom: '0.65rem',
+              left: '0.65rem',
+              padding: '0.4rem 0.75rem',
+              borderRadius: '0.375rem',
+              backgroundColor: 'rgba(2, 6, 23, 0.85)',
+              backdropFilter: 'blur(4px)',
+              color: '#f8fafc',
+              fontSize: '0.75rem',
+              lineHeight: 1.45,
+              pointerEvents: 'none',
+              border: '1px solid rgba(56, 189, 248, 0.2)',
             }}
             aria-label="WCS coordinates"
           >
-            <div>RA: {formatNumber(currentRa, 4)}°</div>
-            <div>Dec: {formatNumber(currentDec, 4)}°</div>
-            <div>FOV: {fovDeg}°</div>
+            <div style={{ color: '#38bdf8' }}>RA: <span style={{ color: '#fff' }}>{formatNumber(currentRa, 4)}°</span></div>
+            <div style={{ color: '#38bdf8' }}>DEC: <span style={{ color: '#fff' }}>{formatNumber(currentDec, 4)}°</span></div>
+            <div style={{ color: '#94a3b8' }}>FOV: {fovDeg}° | APERTURE: 20cm</div>
           </div>
         </div>
 
-        {/* Controls Bar: Epoch, Auto-Blink, Diff Image, FOV, Aladin Lite */}
+        {/* Controls Bar: Epoch Toggle, Auto-Blink, Diff Image, FOV, Aladin Lite */}
         <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
           <button
             type="button"
             data-testid="blink-toggle-button"
             onClick={toggleEpoch}
             style={{
-              padding: '0.45rem 0.85rem',
-              borderRadius: '0.5rem',
-              border: '1px solid #4b5563',
-              backgroundColor: '#1f2937',
-              color: '#f9fafb',
+              padding: '0.5rem 0.95rem',
+              borderRadius: '0.375rem',
+              border: '1px solid #334155',
+              backgroundColor: '#1e293b',
+              color: '#f8fafc',
               cursor: 'pointer',
               fontSize: '0.8rem',
-              fontWeight: 500,
+              fontWeight: 600,
+              fontFamily: 'ui-monospace, monospace'
             }}
           >
-            Cambiar a {epoch === 1 ? 'Época 2' : 'Época 1'}
+            CAMBIAR A {epoch === 1 ? 'ÉPOCA 2' : 'ÉPOCA 1'}
           </button>
 
           <button
@@ -343,17 +393,18 @@ export const SpherexVisualizer: React.FC<SpherexVisualizerProps> = ({
             data-testid="auto-blink-button"
             onClick={toggleAutoBlink}
             style={{
-              padding: '0.45rem 0.85rem',
-              borderRadius: '0.5rem',
-              border: '1px solid #0284c7',
-              backgroundColor: autoBlink ? '#0284c7' : '#082f49',
+              padding: '0.5rem 0.95rem',
+              borderRadius: '0.375rem',
+              border: '1px solid #38bdf8',
+              backgroundColor: autoBlink ? '#0284c7' : 'rgba(2, 132, 199, 0.2)',
               color: '#f0f9ff',
               cursor: 'pointer',
               fontSize: '0.8rem',
               fontWeight: 600,
+              fontFamily: 'ui-monospace, monospace'
             }}
           >
-            {autoBlink ? '⏸ Pausar Blink' : '▶ Auto-Blink (800ms)'}
+            {autoBlink ? '⏸ PAUSAR BLINK' : '▶ AUTO-BLINK (800ms)'}
           </button>
 
           <button
@@ -361,17 +412,18 @@ export const SpherexVisualizer: React.FC<SpherexVisualizerProps> = ({
             data-testid="diff-toggle-button"
             onClick={toggleDiffMode}
             style={{
-              padding: '0.45rem 0.85rem',
-              borderRadius: '0.5rem',
-              border: '1px solid #d97706',
-              backgroundColor: isDiffMode ? '#d97706' : '#451a03',
+              padding: '0.5rem 0.95rem',
+              borderRadius: '0.375rem',
+              border: '1px solid #f59e0b',
+              backgroundColor: isDiffMode ? '#d97706' : 'rgba(217, 119, 6, 0.2)',
               color: '#fef3c7',
               cursor: 'pointer',
               fontSize: '0.8rem',
               fontWeight: 600,
+              fontFamily: 'ui-monospace, monospace'
             }}
           >
-            {isDiffMode ? 'Ver Época Normal' : 'Resta Diff (E2-E1)'}
+            {isDiffMode ? 'VER ÉPOCA NORMAL' : 'RESTA DIFF (E2 - E1)'}
           </button>
 
           {/* Selector de FOV */}
@@ -383,13 +435,14 @@ export const SpherexVisualizer: React.FC<SpherexVisualizerProps> = ({
               value={String(fovDeg)}
               onChange={(e) => setFovDeg(parseFloat(e.target.value))}
               style={{
-                backgroundColor: '#1e293b',
+                backgroundColor: '#0f172a',
                 color: '#f8fafc',
-                border: '1px solid #475569',
+                border: '1px solid #334155',
                 borderRadius: '0.375rem',
-                padding: '0.3rem 0.5rem',
+                padding: '0.4rem 0.65rem',
                 fontSize: '0.75rem',
                 cursor: 'pointer',
+                fontFamily: 'ui-monospace, monospace'
               }}
             >
               <option value="0.05">0.05° (Alto Zoom)</option>
@@ -406,10 +459,10 @@ export const SpherexVisualizer: React.FC<SpherexVisualizerProps> = ({
             target="_blank"
             rel="noopener noreferrer"
             style={{
-              padding: '0.45rem 0.85rem',
-              borderRadius: '0.5rem',
+              padding: '0.5rem 0.95rem',
+              borderRadius: '0.375rem',
               border: '1px solid #6366f1',
-              backgroundColor: '#312e81',
+              backgroundColor: 'rgba(99, 102, 241, 0.2)',
               color: '#e0e7ff',
               textDecoration: 'none',
               fontSize: '0.8rem',
@@ -417,10 +470,11 @@ export const SpherexVisualizer: React.FC<SpherexVisualizerProps> = ({
               display: 'inline-flex',
               alignItems: 'center',
               gap: '0.35rem',
+              fontFamily: 'ui-monospace, monospace'
             }}
             title="Abrir región en Aladin Lite del CDS de Estrasburgo con capa AllWISE"
           >
-            <span>Aladin CDS ↗</span>
+            <span>ALADIN CDS ↗</span>
           </a>
         </div>
       </div>
@@ -430,11 +484,11 @@ export const SpherexVisualizer: React.FC<SpherexVisualizerProps> = ({
         style={{
           display: 'flex',
           flexDirection: 'column',
-          gap: '0.5rem',
-          padding: '0.75rem',
+          gap: '0.75rem',
+          padding: '1rem',
           borderRadius: '0.5rem',
           backgroundColor: '#070b14',
-          border: '1px solid #1f2937',
+          border: '1px solid #1e293b',
         }}
         aria-label="Spectral bands inspector"
       >
@@ -448,8 +502,8 @@ export const SpherexVisualizer: React.FC<SpherexVisualizerProps> = ({
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-            <span style={{ fontSize: '0.875rem', fontWeight: 600, color: '#e5e7eb' }}>
-              {spectralMode === '102bands' ? 'Inspector de 102 Bandas' : '6 Detectores SPHEREx (Boost SNR)'}
+            <span style={{ fontSize: '0.9rem', fontWeight: 600, color: '#f8fafc' }}>
+              {spectralMode === '102bands' ? 'INSPECTOR ESPECTRAL (102 CANALES)' : '6 CONJUNTOS DE DETECTORES (LVF 1-6)'}
             </span>
             <button
               type="button"
@@ -457,62 +511,94 @@ export const SpherexVisualizer: React.FC<SpherexVisualizerProps> = ({
               onClick={() => setSpectralMode((prev) => (prev === '102bands' ? '6detectors' : '102bands'))}
               style={{
                 fontSize: '0.75rem',
-                padding: '0.2rem 0.5rem',
+                padding: '0.25rem 0.6rem',
                 borderRadius: '0.375rem',
                 backgroundColor: spectralMode === '6detectors' ? '#047857' : '#1e293b',
                 color: '#fff',
                 border: '1px solid #334155',
                 cursor: 'pointer',
+                fontFamily: 'ui-monospace, monospace'
               }}
             >
               {spectralMode === '102bands' ? 'Agrupar en 6 Detectores' : 'Ver 102 Bandas'}
             </button>
           </div>
 
-          <span style={{ fontSize: '0.75rem', color: '#9ca3af', fontFamily: 'monospace' }}>
-            {spectralMode === '102bands' ? '0.75 µm → 5.0 µm' : 'Boost SNR: +4.12x por integración'}
+          <span style={{ fontSize: '0.75rem', color: '#94a3b8', fontFamily: 'monospace' }}>
+            {spectralMode === '102bands' ? '0.75 µm (NIR) → 5.0 µm (Thermal IR)' : 'BOOST SNR: +4.12x (Suma Coherente)'}
           </span>
         </div>
 
-        {/* Vista A: 102 Bandas Continuas */}
+        {/* Vista A: 102 Bandas Continuas con Tooltip Reactivo y Marcadores CH4/Térmicos */}
         {spectralMode === '102bands' && (
-          <div
-            data-testid="spectral-bands-container"
-            style={{
-              display: 'flex',
-              alignItems: 'flex-end',
-              gap: '2px',
-              height: '72px',
-              padding: '0.5rem 0',
-            }}
-          >
-            {spectralBands.map((band, idx) => {
-              const wavelength = bandWavelengthMicrons(idx);
-              const intensity = normalizeBandIntensity(band);
-              const heightPct = Math.max(8, Math.round(intensity * 100));
+          <div>
+            {/* Feedback de banda hover */}
+            <div style={{ height: '18px', fontSize: '0.72rem', color: '#38bdf8', marginBottom: '0.25rem', fontFamily: 'monospace' }}>
+              {hoveredBand
+                ? `BANDA #${hoveredBand.idx + 1} | λ = ${hoveredBand.wavelength.toFixed(3)} µm | FLUJO RELATIVO = ${hoveredBand.flux.toFixed(3)}`
+                : 'Pasa el cursor sobre las bandas para inspeccionar flujo y longitud de onda.'}
+            </div>
 
-              return (
-                <div
-                  key={`band-${idx}`}
-                  data-testid="spectral-bar"
-                  data-index={idx}
-                  data-wavelength={wavelength.toFixed(3)}
-                  data-flux={band}
-                  title={`Banda #${idx + 1} (${wavelength.toFixed(3)} µm) — Flujo: ${formatNumber(
-                    band ?? 0,
-                    3,
-                  )}`}
-                  style={{
-                    flex: 1,
-                    height: `${heightPct}%`,
-                    minHeight: '4px',
-                    backgroundColor: idx > 80 ? '#f43f5e' : idx > 40 ? '#38bdf8' : '#818cf8',
-                    borderRadius: '2px 2px 0 0',
-                    transition: 'height 0.15s ease',
-                  }}
-                />
-              );
-            })}
+            <div
+              data-testid="spectral-bands-container"
+              style={{
+                display: 'flex',
+                alignItems: 'flex-end',
+                gap: '2px',
+                height: '84px',
+                padding: '0.5rem 0',
+                background: '#020617',
+                borderRadius: '0.375rem',
+                border: '1px solid #1e293b',
+                position: 'relative'
+              }}
+            >
+              {spectralBands.map((band, idx) => {
+                const wavelength = bandWavelengthMicrons(idx);
+                const intensity = normalizeBandIntensity(band);
+                const heightPct = Math.max(8, Math.round(intensity * 100));
+
+                // Gradiente astronómico: Óptico/NIR -> MWIR -> Thermal IR
+                let barColor = '#818cf8';
+                if (idx > 80) barColor = '#f43f5e'; // Térmico (4.0 - 5.0 um)
+                else if (idx > 40) barColor = '#38bdf8'; // MWIR (2.5 - 4.0 um)
+
+                return (
+                  <div
+                    key={`band-${idx}`}
+                    data-testid="spectral-bar"
+                    data-index={idx}
+                    data-wavelength={wavelength.toFixed(3)}
+                    data-flux={band}
+                    title={`Banda #${idx + 1} (${wavelength.toFixed(3)} µm) — Flujo: ${formatNumber(
+                      band ?? 0,
+                      3,
+                    )}`}
+                    onMouseEnter={() => setHoveredBand({ idx, wavelength, flux: band ?? 0 })}
+                    onMouseLeave={() => setHoveredBand(null)}
+                    style={{
+                      flex: 1,
+                      height: `${heightPct}%`,
+                      minHeight: '4px',
+                      backgroundColor: barColor,
+                      borderRadius: '2px 2px 0 0',
+                      transition: 'height 0.15s ease, filter 0.1s ease',
+                      cursor: 'crosshair',
+                      filter: hoveredBand?.idx === idx ? 'brightness(1.5) drop-shadow(0 0 3px #fff)' : 'none'
+                    }}
+                  />
+                );
+              })}
+            </div>
+
+            {/* Marcadores físicos de absorción */}
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.65rem', color: '#64748b', marginTop: '0.35rem', fontFamily: 'monospace' }}>
+              <span>0.75 µm</span>
+              <span style={{ color: '#f59e0b' }}>CH₄ (1.6 µm)</span>
+              <span style={{ color: '#f59e0b' }}>CH₄ (3.3 µm)</span>
+              <span style={{ color: '#f43f5e' }}>Thermal Peak (4–5 µm)</span>
+              <span>5.0 µm</span>
+            </div>
           </div>
         )}
 
@@ -522,8 +608,8 @@ export const SpherexVisualizer: React.FC<SpherexVisualizerProps> = ({
             data-testid="detectors-grid"
             style={{
               display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(100px, 1fr))',
-              gap: '0.5rem',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(105px, 1fr))',
+              gap: '0.6rem',
               padding: '0.5rem 0',
             }}
           >
@@ -531,14 +617,15 @@ export const SpherexVisualizer: React.FC<SpherexVisualizerProps> = ({
               <div
                 key={`detector-${det.index}`}
                 data-testid="detector-card"
+                className="jpl-hud-panel"
                 style={{
                   background: '#0f172a',
-                  border: '1px solid #334155',
+                  border: '1px solid #1e293b',
                   borderRadius: '0.375rem',
-                  padding: '0.5rem',
+                  padding: '0.65rem',
                   display: 'flex',
                   flexDirection: 'column',
-                  gap: '0.25rem',
+                  gap: '0.3rem',
                 }}
               >
                 <div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#38bdf8' }}>
@@ -547,10 +634,10 @@ export const SpherexVisualizer: React.FC<SpherexVisualizerProps> = ({
                 <div style={{ fontSize: '0.65rem', color: '#94a3b8' }}>
                   {det.wavelengthRangeUm[0]} - {det.wavelengthRangeUm[1]} µm
                 </div>
-                <div style={{ fontSize: '0.8rem', fontWeight: 600, color: '#f8fafc', marginTop: '0.2rem' }}>
+                <div style={{ fontSize: '0.85rem', fontWeight: 600, color: '#f8fafc', marginTop: '0.2rem' }}>
                   Flujo: {det.meanFlux}
                 </div>
-                <div style={{ fontSize: '0.65rem', color: '#10b981' }}>
+                <div style={{ fontSize: '0.68rem', color: '#10b981', fontWeight: 600 }}>
                   SNR: +{det.snrBoostFactor}x
                 </div>
               </div>

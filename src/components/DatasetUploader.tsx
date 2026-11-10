@@ -147,42 +147,53 @@ export const DatasetUploader: React.FC<DatasetUploaderProps> = ({ onDatasetLoade
   };
 
   return (
-    <div style={{ marginBottom: "1rem" }}>
+    <div style={{ marginBottom: "1.25rem" }}>
       <button
         type="button"
         data-testid="toggle-uploader-btn"
         onClick={() => setIsOpen((prev) => !prev)}
         style={{
-          background: "#047857",
+          background: isOpen ? "#0f766e" : "linear-gradient(135deg, #065f46, #047857)",
           color: "#ecfdf5",
           border: "1px solid #10b981",
           borderRadius: "0.375rem",
-          padding: "0.4rem 0.8rem",
+          padding: "0.45rem 0.9rem",
           fontSize: "0.8rem",
           fontWeight: 600,
           cursor: "pointer",
           display: "flex",
           alignItems: "center",
-          gap: "0.4rem",
+          gap: "0.45rem",
+          fontFamily: "ui-monospace, monospace",
+          letterSpacing: "0.03em",
+          boxShadow: "0 2px 8px rgba(6, 95, 70, 0.3)"
         }}
       >
-        <span>📁 {isOpen ? "Cerrar Importador" : "Importar Nuevos Datos SPHEREx (Viernes)"}</span>
+        <span className="jpl-live-dot" style={{ backgroundColor: "#34d399", color: "#34d399" }}></span>
+        <span>📁 {isOpen ? "CERRAR IMPORTADOR" : "IMPORTAR NUEVOS DATOS SPHEREx (VIERNES)"}</span>
       </button>
 
       {isOpen && (
         <div
           data-testid="uploader-panel"
+          className="jpl-hud-panel"
           style={{
-            marginTop: "0.5rem",
-            background: "#0f172a",
+            marginTop: "0.6rem",
+            background: "#0b0f19",
             border: "1px dashed #38bdf8",
             borderRadius: "0.5rem",
-            padding: "1rem",
+            padding: "1.25rem",
             textAlign: "center",
+            position: "relative"
           }}
         >
-          <p style={{ margin: "0 0 0.5rem 0", fontSize: "0.85rem", color: "#94a3b8" }}>
-            Selecciona o arrastra el archivo liberado por la NASA (<code>.csv</code>, <code>.tsv</code>, o <code>.json</code>):
+          <div className="jpl-corner-accent jpl-corner-tl"></div>
+          <div className="jpl-corner-accent jpl-corner-tr"></div>
+          <div className="jpl-corner-accent jpl-corner-bl"></div>
+          <div className="jpl-corner-accent jpl-corner-br"></div>
+
+          <p style={{ margin: "0 0 0.6rem 0", fontSize: "0.85rem", color: "#cbd5e1", fontFamily: "ui-monospace, monospace" }}>
+            MÓDULO DE INGESTA ORBITAL: Arrastra o selecciona el archivo liberado por la NASA (<code>.csv</code>, <code>.tsv</code>, o <code>.json</code>):
           </p>
 
           <input
@@ -190,12 +201,20 @@ export const DatasetUploader: React.FC<DatasetUploaderProps> = ({ onDatasetLoade
             data-testid="dataset-file-input"
             accept=".csv,.tsv,.json,.txt"
             onChange={handleFileUpload}
-            style={{ fontSize: "0.8rem", color: "#f8fafc", cursor: "pointer" }}
+            style={{
+              fontSize: "0.8rem",
+              color: "#f8fafc",
+              cursor: "pointer",
+              background: "#020617",
+              padding: "0.5rem 1rem",
+              borderRadius: "0.375rem",
+              border: "1px solid #334155"
+            }}
           />
 
           {fileName && (
-            <div style={{ marginTop: "0.4rem", fontSize: "0.75rem", color: "#38bdf8", fontFamily: "monospace" }}>
-              Archivo: {fileName}
+            <div style={{ marginTop: "0.5rem", fontSize: "0.75rem", color: "#38bdf8", fontFamily: "ui-monospace, monospace" }}>
+              ARCHIVO EN MEMORIA: <strong>{fileName}</strong>
             </div>
           )}
 
@@ -203,13 +222,14 @@ export const DatasetUploader: React.FC<DatasetUploaderProps> = ({ onDatasetLoade
             <div
               data-testid="uploader-status"
               style={{
-                marginTop: "0.75rem",
+                marginTop: "0.85rem",
                 fontSize: "0.8rem",
-                padding: "0.35rem 0.6rem",
-                borderRadius: "0.25rem",
-                background: statusMessage.isError ? "rgba(239, 68, 68, 0.2)" : "rgba(16, 185, 129, 0.2)",
+                padding: "0.45rem 0.75rem",
+                borderRadius: "0.375rem",
+                background: statusMessage.isError ? "rgba(239, 68, 68, 0.15)" : "rgba(16, 185, 129, 0.15)",
                 color: statusMessage.isError ? "#f87171" : "#34d399",
                 border: `1px solid ${statusMessage.isError ? "#ef4444" : "#10b981"}`,
+                fontFamily: "ui-monospace, monospace"
               }}
             >
               {statusMessage.text}

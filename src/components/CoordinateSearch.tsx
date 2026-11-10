@@ -82,19 +82,29 @@ export const CoordinateSearch: React.FC<CoordinateSearchProps> = ({
   return (
     <div
       data-testid="coordinate-search-panel"
+      className="jpl-hud-panel"
       style={{
-        background: "rgba(15, 23, 42, 0.8)",
-        border: "1px solid #334155",
+        background: "#0b0f19",
+        border: "1px solid #1e293b",
         borderRadius: "0.5rem",
-        padding: "1rem",
-        marginBottom: "1.5rem"
+        padding: "1.25rem",
+        marginBottom: "1.5rem",
+        position: "relative"
       }}
     >
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.75rem" }}>
-        <h3 style={{ margin: 0, fontSize: "1rem", fontWeight: 600, color: "#38bdf8", display: "flex", alignItems: "center", gap: "0.5rem" }}>
-          🔭 Explorador por Coordenadas Celestes (RA / Dec)
+      <div className="jpl-corner-accent jpl-corner-tl"></div>
+      <div className="jpl-corner-accent jpl-corner-tr"></div>
+      <div className="jpl-corner-accent jpl-corner-bl"></div>
+      <div className="jpl-corner-accent jpl-corner-br"></div>
+
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.75rem", flexWrap: "wrap", gap: "0.5rem" }}>
+        <h3 style={{ margin: 0, fontSize: "0.95rem", fontWeight: 600, color: "#38bdf8", display: "flex", alignItems: "center", gap: "0.5rem", fontFamily: "ui-monospace, monospace" }}>
+          <span>🔭</span> EXPLORADOR POR COORDENADAS CELESTES (RA / DEC)
         </h3>
-        <span style={{ fontSize: "0.75rem", color: "#94a3b8" }}>Deep-Linking URL Activo</span>
+        <span style={{ fontSize: "0.75rem", color: "#10b981", fontFamily: "ui-monospace, monospace", display: "flex", alignItems: "center", gap: "0.3rem" }}>
+          <span className="jpl-live-dot" style={{ backgroundColor: "#10b981", color: "#10b981" }}></span>
+          DEEP-LINKING URL ACTIVO
+        </span>
       </div>
 
       <form onSubmit={handleSearch} style={{ display: "flex", gap: "0.5rem", marginBottom: "0.75rem" }}>
@@ -107,29 +117,32 @@ export const CoordinateSearch: React.FC<CoordinateSearchProps> = ({
           style={{
             flex: 1,
             background: "#020617",
-            border: "1px solid #475569",
+            border: "1px solid #334155",
             borderRadius: "0.375rem",
-            padding: "0.5rem 0.75rem",
+            padding: "0.55rem 0.85rem",
             color: "#f8fafc",
-            fontSize: "0.875rem",
-            fontFamily: "monospace"
+            fontSize: "0.85rem",
+            fontFamily: "ui-monospace, monospace",
+            outline: "none"
           }}
         />
         <button
           data-testid="search-coordinate-btn"
           type="submit"
           style={{
-            background: "#2563eb",
+            background: "linear-gradient(135deg, #0284c7, #0369a1)",
             color: "#fff",
-            border: "none",
+            border: "1px solid #38bdf8",
             borderRadius: "0.375rem",
-            padding: "0.5rem 1rem",
-            fontSize: "0.875rem",
-            fontWeight: 500,
-            cursor: "pointer"
+            padding: "0.55rem 1.25rem",
+            fontSize: "0.85rem",
+            fontWeight: 600,
+            cursor: "pointer",
+            fontFamily: "ui-monospace, monospace",
+            letterSpacing: "0.05em"
           }}
         >
-          Buscar
+          BUSCAR
         </button>
       </form>
 
@@ -139,11 +152,12 @@ export const CoordinateSearch: React.FC<CoordinateSearchProps> = ({
           style={{
             fontSize: "0.8rem",
             marginBottom: "0.75rem",
-            padding: "0.35rem 0.6rem",
-            borderRadius: "0.25rem",
-            background: feedback.isError ? "rgba(239, 68, 68, 0.2)" : "rgba(16, 185, 129, 0.2)",
+            padding: "0.4rem 0.75rem",
+            borderRadius: "0.375rem",
+            background: feedback.isError ? "rgba(239, 68, 68, 0.15)" : "rgba(16, 185, 129, 0.15)",
             color: feedback.isError ? "#f87171" : "#34d399",
-            border: `1px solid ${feedback.isError ? "rgba(239, 68, 68, 0.4)" : "rgba(16, 185, 129, 0.4)"}`
+            border: `1px solid ${feedback.isError ? "#ef4444" : "#10b981"}`,
+            fontFamily: "ui-monospace, monospace"
           }}
         >
           {feedback.message}
@@ -152,12 +166,13 @@ export const CoordinateSearch: React.FC<CoordinateSearchProps> = ({
 
       {/* Objetivos Oficiales de la NASA (1-Clic) */}
       <div>
-        <div style={{ fontSize: "0.75rem", color: "#94a3b8", marginBottom: "0.4rem", textTransform: "uppercase", letterSpacing: "0.05em" }}>
-          Objetivos de Prueba Oficiales de la NASA (1-Clic):
+        <div style={{ fontSize: "0.75rem", color: "#94a3b8", marginBottom: "0.5rem", textTransform: "uppercase", letterSpacing: "0.05em", fontFamily: "ui-monospace, monospace" }}>
+          OBJETIVOS DE PRUEBA OFICIALES DE LA NASA (PRESETS 1-CLIC):
         </div>
-        <div style={{ display: "flex", flexWrap: "wrap", gap: "0.4rem" }}>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: "0.45rem" }}>
           {NASA_OFFICIAL_PRESETS.map((p) => {
             const isCurrent = selectedCandidateId === p.id;
+            const isPlanetX = p.id.includes("PX");
             return (
               <button
                 key={p.id}
@@ -165,22 +180,23 @@ export const CoordinateSearch: React.FC<CoordinateSearchProps> = ({
                 onClick={() => handleSelectPreset(p)}
                 type="button"
                 style={{
-                  background: isCurrent ? "#0284c7" : "#1e293b",
+                  background: isCurrent ? (isPlanetX ? "#f43f5e" : "#0284c7") : "#0f172a",
                   color: isCurrent ? "#ffffff" : "#cbd5e1",
-                  border: isCurrent ? "1px solid #38bdf8" : "1px solid #334155",
-                  borderRadius: "9999px",
-                  padding: "0.25rem 0.65rem",
+                  border: isCurrent ? "1px solid #ffffff" : (isPlanetX ? "1px solid rgba(244, 63, 94, 0.4)" : "1px solid #1e293b"),
+                  borderRadius: "0.375rem",
+                  padding: "0.35rem 0.75rem",
                   fontSize: "0.75rem",
                   cursor: "pointer",
                   display: "flex",
                   alignItems: "center",
-                  gap: "0.35rem",
-                  transition: "all 0.15s ease"
+                  gap: "0.4rem",
+                  transition: "all 0.15s ease",
+                  fontFamily: "ui-monospace, monospace"
                 }}
                 title={`${p.name}: ${p.sexagesimal}\n${p.description}`}
               >
-                <span>{p.name}</span>
-                <span style={{ fontSize: "0.65rem", opacity: 0.7, fontFamily: "monospace" }}>({p.ra}°, {p.dec}°)</span>
+                <span style={{ fontWeight: 600 }}>{p.name}</span>
+                <span style={{ fontSize: "0.68rem", opacity: 0.7 }}>({p.ra}°, {p.dec}°)</span>
               </button>
             );
           })}
@@ -189,4 +205,3 @@ export const CoordinateSearch: React.FC<CoordinateSearchProps> = ({
     </div>
   );
 };
-
