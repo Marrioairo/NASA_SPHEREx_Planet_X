@@ -230,7 +230,10 @@ class UniversalDatasetIngestor:
 
         elif ext == ".parquet":
             con = duckdb.connect(database=":memory:")
-            rows = con.execute(f"SELECT * FROM read_parquet('{resolved_input}')").df().to_dict(orient="records")
+            cursor = con.execute(f"SELECT * FROM read_parquet('{resolved_input}')")
+            col_names = [desc[0] for desc in cursor.description]
+            rows = [dict(zip(col_names, r)) for r in cursor.fetchall()]
+            con.close()
             return self.ingest_records(rows, output_path)
 
         elif ext in [".fits", ".fit"]:
