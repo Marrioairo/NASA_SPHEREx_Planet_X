@@ -1,126 +1,172 @@
 # 🛰️ NASA SPHEREx & Planet X — Temporal Anomaly Visualizer
-**NASA Space Apps Challenge — Planet X and SPHEREx Explorer**
 
-[![Pytest Tests](https://img.shields.io/badge/Pytest-12%20PASS-brightgreen.svg)]()
-[![Vitest Tests](https://img.shields.io/badge/Vitest-21%20PASS-brightgreen.svg)]()
-[![Hardware Constraint](https://img.shields.io/badge/Payload-39.50%20KB%20%3C%2050KB-blue.svg)]()
-[![Spectral Bands](https://img.shields.io/badge/SPHEREx%20Bands-102%20Channels%20(0.75--5.0%20%C2%B5m)-purple.svg)]()
+**NASA Space Apps Challenge 2026 — SPHEREx & Planet X Explorer**
+
+[![Pytest](https://img.shields.io/badge/Pytest-17%20PASS-brightgreen.svg)]()
+[![Vitest](https://img.shields.io/badge/Vitest-23%20PASS-brightgreen.svg)]()
+[![Total Tests](https://img.shields.io/badge/Tests-40%2F40%20PASS-brightgreen.svg)]()
+[![Payload](https://img.shields.io/badge/Payload-%3C%2050%20KB-blue.svg)]()
+[![SPHEREx Bands](https://img.shields.io/badge/SPHEREx-102%20Bands%20(0.75--5.0%20μm)-purple.svg)]()
+[![Engine](https://img.shields.io/badge/Engine-DuckDB%20(0%20VRAM)-orange.svg)]()
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)]()
 
-Plataforma analítica determinista de alto rendimiento diseñada para procesar, auditar y visualizar las variaciones temporales del catálogo espectroscópico infrarrojo **SPHEREx** (Spectro-Photometer for the History of the Universe, Epoch of Reionization and Ices Explorer) de la NASA, con foco prioritario en la detección de **Planeta X / Planeta Nueve**, enanas marrones frías, asteroides y cometas.
+> **¿Cómo encuentra la NASA a un planeta oculto a 400 AU del Sol?**
+> Detectando un salto de paralaje de **10–20 arcsec** entre dos imágenes infrarrojas tomadas con 6 meses de diferencia — exactamente lo que visualiza esta herramienta con las 102 bandas fotométricas de SPHEREx.
 
 ---
 
-## 🌌 1. Fundamento Astrofísico
+## 🌌 1. El Problema Científico
 
-SPHEREx mapea la totalidad del cielo cada 6 meses a lo largo de **102 bandas espectrales en el infrarrojo cercano ($0.75 - 5.0\,\mu\text{m}$)**. Comparando capturas semestrales (**Época 1 vs. Época 2**):
+SPHEREx mapea el cielo completo cada 6 meses en **102 bandas espectrales (0.75 – 5.0 μm)**. Al comparar las dos capturas (Época 1 vs Época 2), los objetos del Sistema Solar revelan su naturaleza por dos firmas únicas:
 
-1. **Paralaje y Búsqueda de Planeta X:**
-   Un objeto masivo en los confines del Sistema Solar ($300 - 800\text{ AU}$) apenas refleja luz solar, haciéndolo invisible a telescopios ópticos. No obstante, emite calor residual con un pico térmico infrarrojo ($> 4.0\,\mu\text{m}$). El movimiento orbital de la Tierra ($2\text{ AU}$ cada 6 meses) induce un **desplazamiento aparente por paralaje de $10 - 20\text{ arcsec}$**, claramente distinguible de estrellas de fondo fijas.
-2. **Enanas Marrones (Y/T Dwarfs):**
-   Cuerpos ultra-fríos ($<500\text{ K}$) con profundas bandas de absorción de metano ($\text{CH}_4$) y vapor de agua ($\text{H}_2\text{O}$) reveladas inequívocamente en sus 102 canales espectrales.
-3. **Cuerpos Menores Rápidos:**
-   Asteroides y cometas que se desplazan decenas o cientos de segundos de arco entre barridos.
+| Objeto | Firma Astrométrica | Firma Espectroscópica |
+|:---|:---|:---|
+| **Planeta X / Planeta Nueve** | Salto de paralaje **10–20"** por la órbita terrestre (2 AU en 6 meses) | **Nulo en óptico** (<0.9 μm) + **pico de emisión térmica** en 4–5 μm |
+| **Enanas Marrones (T/Y)** | Movimiento propio **1–10"** | Profundas bandas de absorción de **CH₄** en 1.6 μm y 3.3 μm |
+| **Cometas / Asteroides** | Desplazamiento rápido **>30"** | Curva continua según temperatura de superficie |
 
 ---
 
-## 🏛️ 2. Arquitectura del Sistema (Clean Architecture / POO)
-
-El sistema implementa una arquitectura desacoplada y orientada a objetos en 5 capas:
+## 🏛️ 2. Arquitectura del Sistema
 
 ```
-NASA KRISHNA XPACE/
-├── app/
-│   ├── core/
-│   │   └── config.py               # Invariantes científicos y restricciones de hardware (50 KB)
+NASA_SPHEREx_Planet_X/
+├── app/                             # Backend Python (Clean Architecture)
+│   ├── core/config.py               # Invariantes científicos (50 KB payload, 102 bandas)
 │   ├── domain/
-│   │   ├── models.py               # Entidad inmutable SpherexCandidate (Pydantic v2)
+│   │   ├── models.py                # Entidad SpherexCandidate (Pydantic v2, tipado estricto)
 │   │   └── services/
-│   │       └── astro_calculator.py # Astrometría trigonométrica tangencial (arcsec)
+│   │       └── astro_calculator.py  # Haversine esférico + wrap 0°/360° + protección polar
 │   ├── infrastructure/
+│   │   ├── astro/fits_reader.py     # Lector FITS/MEF con guard anti Header-Bomb DoS
 │   │   └── repositories/
-│   │       └── duckdb_repository.py# Almacenamiento columnar Parquet/DuckDB en memoria
-│   ├── services/
-│   │   └── candidate_service.py    # Orquestador con control de payload < 50 KB
-│   └── main.py                     # API REST FastAPI + Montaje estático ASGI de React
-├── src/
+│   │       └── duckdb_repository.py # DuckDB en memoria: ZoneMap, Bounding Box O(1), sandbox
+│   ├── services/candidate_service.py# Orquestador con control de payload < 50 KB
+│   └── main.py                      # API FastAPI (5 endpoints) + SPA estática montada
+│
+├── src/                             # Frontend React 19 + TypeScript
+│   ├── App.tsx                      # Mission Cockpit Layout (2 paneles, sin scroll)
 │   ├── components/
-│   │   ├── AllSkyMap.tsx           # Proyección ecuatorial celeste (RA 0-360°, Dec -90 a +90°)
-│   │   └── SpherexVisualizer.tsx   # Blink Comparator (E1/E2) + Inspector de 102 bandas
-│   ├── types/
-│   │   └── spherex.ts              # Contratos de tipado TypeScript sincronizados
-│   └── App.tsx                     # Dashboard interactivo con resiliencia offline-first
-├── data/
-│   └── spherex_candidates.parquet  # Dataset columnar con micro-recortes celestes vectoriales
+│   │   ├── AllSkyMap.tsx            # Proyección ecuatorial RA/Dec con marcadores por tipo
+│   │   ├── SpherexVisualizer.tsx    # Blink Comparator + Inspector 102 bandas + Diff Image
+│   │   ├── CoordinateSearch.tsx     # Búsqueda por cono con presets de benchmarks NASA
+│   │   └── DatasetUploader.tsx      # Importador CSV/JSON con guard 50 MB y cap 100 objetos
+│   ├── utils/
+│   │   ├── astroCoordinates.ts      # Haversine en TypeScript, nearest-neighbor
+│   │   └── spherexOptics.ts         # Agregación 6 detectores LVF, SVG diff image, Aladin URL
+│   └── types/spherex.ts             # Contratos TypeScript sincronizados con el backend
+│
 ├── scripts/
-│   └── generate_spherex_parquet.py # Pipeline de ingesta y generación de datos Parquet
-└── tests/                          # 100% Cobertura TDD (Pytest y Vitest)
+│   ├── generate_spherex_parquet.py  # Genera dataset base con 8 benchmarks calibrados + AllWISE
+│   └── ingest_official_release.py   # Ingestor universal: FITS, Parquet, CSV, TSV, JSON
+│
+├── tests/                           # 17 Pytest (backend)
+├── Dockerfile                       # Multi-stage: Node 22 (build) + Python 3.12 (runtime)
+├── docker-compose.prod.yml          # Producción: 4 vCPUs, 4 GB DuckDB, volumen persistente
+└── data/
+    └── spherex_candidates.parquet   # Dataset columnar con ZoneMap físico (dec ASC, ra ASC)
 ```
 
 ---
 
-## 🚀 3. Características Principales
+## 🚀 3. Demo en 60 Segundos (Localhost)
 
-* **Blink Comparator Histórico:** Emulación digital de la técnica de Clyde Tombaugh (descubridor de Plutón) con alternancia automática (800ms) o manual entre Época 1 y Época 2, mostrando el salto angular sobre estrellas de fondo fijas.
-* **Micro-Recortes Vectoriales (SVG Data-URI):** Cada objeto incluye imágenes embebidas directamente en el archivo Parquet, garantizando cero enlaces rotos y cero latencia de carga en conexiones precarias.
-* **Inspector Espectral de 102 Canales:** Mapeo de flujo fotométrico a lo largo de todo el rango de SPHEREx ($0.75 - 5.0\,\mu\text{m}$) con tooltips de longitud de onda.
-* **Proyección de Todo el Cielo (All-Sky Map):** Visualización global en coordenadas ecuatoriales con identificación de alertas en tiempo real.
-* **Resiliencia Offline-First:** Si la conexión a la nube o el servidor fallan, la aplicación mantiene operativa la semilla interna `OFFLINE_SEED` sin romperse.
-
----
-
-## ⚡ 4. Guía de Ejecución y Pruebas
-
-### Modo Desarrollo Local:
 ```powershell
-# Terminal 1: Backend FastAPI
+# Terminal 1 — Backend (FastAPI + DuckDB)
 python -m uvicorn app.main:app --reload --port 8000
 
-# Terminal 2: Frontend Vite
+# Terminal 2 — Frontend (Vite HMR)
 npm run dev
+# Abre: http://localhost:5173
 ```
-Accede a `http://localhost:5173/` (el proxy interno redirige `/api` a FastAPI automáticamente).
 
-### Verificación de Pruebas Automatizadas (TDD):
+La interfaz carga en modo **Offline-First**: si el backend no está disponible, la semilla de datos integrada (`OFFLINE_SEED`) muestra todos los componentes funcionales sin errores.
+
+### Cargar datos oficiales de la NASA (Data Drop)
+
 ```powershell
-# Pruebas del Backend (8 tests)
-python -m pytest
+# Cuando la NASA libere su dataset (.fits / .csv / .parquet):
+python scripts/ingest_official_release.py --input ruta/al/archivo_nasa.fits
 
-# Pruebas del Frontend (4 tests)
-npm test
+# DuckDB procesa y genera automáticamente:
+# → data/spherex_candidates.parquet (ordenado ZoneMap dec ASC, ra ASC)
+# → data/ingestion_status.json (progreso visible en /api/ingest/status)
+```
 
-# Compilación de Producción
+Formatos soportados automáticamente: **FITS (simple + MEF)**, **Parquet**, **CSV**, **TSV**, **JSON**.
+
+---
+
+## ✅ 4. Suite de Pruebas Automatizadas (40/40 PASS)
+
+```powershell
+# Backend (17 Pytest) — < 10 segundos
+python -m pytest -v
+
+# Frontend (23 Vitest) — < 10 segundos
+npm test -- --run
+
+# Compilación de producción (TypeScript estricto)
 npm run build
 ```
 
+| Suite | Cobertura |
+|:---|:---|
+| `test_api.py` | 5 endpoints REST, payload < 50 KB, respuestas de error |
+| `test_engine.py` | Invariantes astrofísicos, Haversine, rechazo de bandas inválidas |
+| `test_parquet_pipeline.py` | Pipeline ZoneMap, benchmarks NASA, firma IR de Planeta X |
+| `test_security_and_astrometry.py` | SQLi, Header-Bomb FITS, sanitización de columnas, polos celestes |
+| `test_universal_ingestion.py` | Ingesta CSV flexible, búsqueda de cono en caliente |
+| `src/__tests__/` (Vitest) | Blink Comparator, 102 bandas, AllSkyMap, CoordinateSearch, integración |
+
 ---
 
-## ☁️ 5. Despliegue en la Nube (Azure Container Apps / Docker)
+## ⚙️ 5. Variables de Entorno
 
-La aplicación cuenta con un **Dockerfile multi-etapa** que compila React 19 y empaqueta el backend en un solo proceso ultra-ligero que consume 0 VRAM:
+```ini
+# Límites locales (desarrollo)
+DUCKDB_THREADS=2
+DUCKDB_MAX_MEMORY=512MB
 
-```powershell
-# Despliegue en 1 solo comando hacia Azure Container Apps:
-az containerapp up `
-  --name spherex-planet-x `
-  --resource-group rg-nasa-hackathon `
-  --location eastus `
-  --source . `
-  --ingress external `
-  --target-port 8000
+# Producción en servidor (D4s_v7: 4 vCPUs, 16 GB RAM)
+DUCKDB_THREADS=4
+DUCKDB_MAX_MEMORY=4GB
 ```
 
 ---
 
-## 🔬 6. Integración con Datos Públicos de la NASA
+## 🐳 6. Despliegue en Producción (Docker)
 
-El pipeline `scripts/generate_spherex_parquet.py` está diseñado para integrarse con catálogos públicos reales:
-* **CatWISE2020 / unWISE:** Vía consultas TAP a NASA/IPAC (`irsa.ipac.caltech.edu`).
-* **Gaia DR3 Cross-Match:** Coordenadas astrométricas de alta precisión y paralaje.
-* **Simulaciones Oficiales SPHEREx (JPL/Caltech):** Ingesta instantánea mediante el motor columnar DuckDB.
+```bash
+# Construir y levantar con persistencia de datos
+docker compose -f docker-compose.prod.yml up -d --build
+
+# Verificar que el sistema está operativo
+curl http://localhost:8000/api/health
+```
+
+La imagen Docker multi-stage compila React 19 (Node 22-alpine) y empaqueta el backend Python 3.12-slim en un único contenedor que sirve la SPA estática directamente desde FastAPI — **cero VRAM, cero GPU, cero servicios externos**.
 
 ---
 
-### Autores & Equipo
-Desarrollado para el **NASA Space Apps Challenge** bajo la directiva determinista de software agéntico asistido por Antigravity, DeepSeek y Cyber-Rabbit. Licencia Apache 2.0.
+## 🔬 7. Benchmarks Científicos Integrados
 
+El dataset base incluye 8 objetos de calibración verificados contra catálogos reales:
+
+| ID | Tipo | RA (E1) | Dec (E1) | Shift | Por qué es benchmark |
+|:---|:---|:---:|:---:|:---:|:---|
+| `SPHEREX_PX_001` | Planet X | 210.125° | −15.400° | **14.24"** | Paralaje hipotético en límite del Sistema Solar |
+| `SPHEREX_BARNARD` | Estrella | 269.452° | +4.693° | **5.15"** | Mayor movimiento propio del cielo (10.3"/año) |
+| `SPHEREX_EPS_INDI_B` | Enana Marrón | 331.044° | −56.783° | **2.16"** | Par binario T1+T6 ligado gravitacionalmente |
+| `SPHEREX_WISE_0855` | Enana Marrón | 133.795° | −7.245° | **4.05"** | Enana Y ultrafría: Teff ≈ 250 K |
+| `SPHEREX_RW_AUR` | Estrella T Tauri | 76.956° | +30.401° | **0.04"** | Absorción por disco protoplanetario |
+| `SPHEREX_R_DRA` | Estrella Mira | 248.168° | +66.755° | **0.04"** | Variable gigante roja pulsante |
+| `SPHEREX_CM_108` | Cometa | 140.200° | −45.000° | **42.38"** | Cometa rápido del Sistema Solar |
+| `SPHEREX_AS_304` | Asteroide | 310.800° | +12.500° | **32.40"** | Asteroide del Cinturón Principal |
+
+---
+
+## 👥 Equipo
+
+Desarrollado para el **NASA Space Apps Challenge 2026**.  
+Arquitectura agéntica asistida por **Antigravity** (Google DeepMind) · Licencia Apache 2.0.
