@@ -65,12 +65,27 @@ const OFFLINE_SEED: SpherexCandidateDTO[] = [
   },
 ];
 
+// Colores por tipo de objeto
+const TYPE_COLOR: Record<string, string> = {
+  planet_x: "#f43f5e",
+  brown_dwarfs: "#f59e0b",
+  comets: "#10b981",
+  asteroids: "#38bdf8",
+  stars: "#a855f7",
+};
+const TYPE_LABEL: Record<string, string> = {
+  planet_x: "PLANET X",
+  brown_dwarfs: "ENANA MARRÓN",
+  comets: "COMETA",
+  asteroids: "ASTEROIDE",
+  stars: "ESTRELLA",
+};
+
 export const App: React.FC = () => {
   const [candidates, setCandidates] = useState<SpherexCandidateDTO[]>(OFFLINE_SEED);
   const [filter, setFilter] = useState<TargetClass | "all">("all");
   const [selected, setSelected] = useState<SpherexCandidateDTO>(OFFLINE_SEED[0]);
 
-  // Selección de candidato con sincronización de URL para deep-linking
   const handleSelectCandidate = (candidate: SpherexCandidateDTO, updateUrl = true) => {
     setSelected(candidate);
     if (updateUrl && typeof window !== "undefined") {
@@ -85,167 +100,231 @@ export const App: React.FC = () => {
       .then((data: SpherexCandidateDTO[]) => {
         if (data && data.length > 0) {
           setCandidates(data);
-
-          // Deep linking inicial desde URL Query Params (?ra=...&dec=...)
           if (typeof window !== "undefined" && window.location.search) {
             const params = new URLSearchParams(window.location.search);
             const raParam = parseFloat(params.get("ra") || "");
             const decParam = parseFloat(params.get("dec") || "");
-
             if (!isNaN(raParam) && !isNaN(decParam)) {
               const nearest = findNearestCandidate(raParam, decParam, data);
-              if (nearest) {
-                setSelected(nearest.candidate);
-                return;
-              }
+              if (nearest) { setSelected(nearest.candidate); return; }
             }
           }
-
           setSelected(data[0]);
         }
       })
-      .catch(() => {
-        // Mantiene OFFLINE_SEED activo ante desconexión de red
-      });
+      .catch(() => { /* Mantiene OFFLINE_SEED */ });
   }, []);
 
   const filtered = filter === "all" ? candidates : candidates.filter((c) => c.target_type === filter);
 
   return (
-    <main className="jpl-cosmic-bg min-h-screen text-slate-100 p-4 sm:p-6" style={{ minHeight: '100vh', backgroundColor: '#020617', color: '#f1f5f9', padding: '1.5rem', fontFamily: 'system-ui, sans-serif' }}>
-      <div className="max-w-4xl mx-auto" style={{ maxWidth: '58rem', margin: '0 auto' }}>
+    <div style={{
+      minHeight: '100vh',
+      backgroundColor: '#020617',
+      color: '#f1f5f9',
+      fontFamily: 'ui-monospace, "SF Mono", monospace',
+      display: 'flex',
+      flexDirection: 'column',
+      overflow: 'hidden',
+    }}>
 
-        {/* Barra Táctica Superior: Telemetría de Misión NASA JPL */}
-        <div style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          flexWrap: 'wrap',
-          gap: '0.75rem',
-          padding: '0.5rem 1rem',
-          backgroundColor: '#0b0f19',
-          border: '1px solid #1e293b',
-          borderRadius: '0.5rem',
-          marginBottom: '1.25rem',
-          fontFamily: 'ui-monospace, "SF Mono", monospace',
-          fontSize: '0.75rem',
-          color: '#94a3b8'
-        }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-            <span className="jpl-live-dot" style={{ backgroundColor: '#10b981', color: '#10b981' }}></span>
-            <span style={{ color: '#e2e8f0', fontWeight: 600 }}>DSN LINK: ACTIVE</span>
-            <span style={{ color: '#475569' }}>|</span>
-            <span style={{ color: '#38bdf8' }}>SPHEREx ORBIT (L2 HALO)</span>
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
-            <span>SPECTRA: <strong style={{ color: '#38bdf8' }}>102 BANDS (0.75–5.0 μm)</strong></span>
-            <span style={{ color: '#475569' }}>|</span>
-            <span>ENGINE: <strong style={{ color: '#10b981' }}>DUCKDB (0 VRAM)</strong></span>
-          </div>
+      {/* ── BARRA SUPERIOR: Telemetría de Misión ── */}
+      <header style={{
+        display: 'flex',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        flexWrap: 'wrap',
+        gap: '0.5rem',
+        padding: '0.4rem 1rem',
+        backgroundColor: '#0b0f19',
+        borderBottom: '1px solid #1e293b',
+        fontSize: '0.72rem',
+        color: '#94a3b8',
+      }}>
+        {/* Logo + Título */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+          <div style={{
+            width: '8px', height: '8px', borderRadius: '2px',
+            background: 'linear-gradient(135deg, #38bdf8, #f43f5e)',
+          }} />
+          <span style={{ color: '#f8fafc', fontWeight: 700, fontSize: '0.85rem', letterSpacing: '-0.01em' }}>
+            NASA SPHEREx &amp; Planet X Explorer
+          </span>
+          <span style={{ color: '#334155' }}>|</span>
+          <span style={{ color: '#38bdf8' }}>Space Apps Challenge 2026</span>
         </div>
 
-        {/* Encabezado Principal y Selector de Categoría */}
-        <header className="flex flex-wrap justify-between items-center mb-6 gap-4" style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem', gap: '1rem' }}>
-          <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
-              <div style={{
-                width: '10px',
-                height: '10px',
-                borderRadius: '2px',
-                background: 'linear-gradient(135deg, #38bdf8, #f43f5e)'
-              }}></div>
-              <h1 className="text-2xl font-bold tracking-tight" style={{ fontSize: '1.6rem', fontWeight: 700, margin: 0, color: '#f8fafc', letterSpacing: '-0.02em' }}>
-                NASA SPHEREx & Planet X Explorer
-              </h1>
-            </div>
-            <p className="text-xs text-slate-400" style={{ fontSize: '0.8rem', color: '#94a3b8', margin: '0.35rem 0 0 0' }}>
-              Inspección astrométrica temporal en 102 bandas infrarrojas | Clyde Tombaugh Comparator | NASA Space Apps Challenge 2026
-            </p>
-          </div>
+        {/* Telemetría central */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+          <span>
+            <span style={{ color: '#475569' }}>DSN: </span>
+            <span style={{ color: '#10b981', fontWeight: 700 }}>● ACTIVE</span>
+          </span>
+          <span style={{ color: '#334155' }}>|</span>
+          <span>
+            <span style={{ color: '#475569' }}>SPECTRA: </span>
+            <strong style={{ color: '#38bdf8' }}>102 BANDS (0.75–5.0 μm)</strong>
+          </span>
+          <span style={{ color: '#334155' }}>|</span>
+          <span>
+            <span style={{ color: '#475569' }}>ENGINE: </span>
+            <strong style={{ color: '#10b981' }}>DuckDB (0 VRAM)</strong>
+          </span>
+        </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-            <span style={{ fontSize: '0.75rem', fontFamily: 'monospace', color: '#64748b' }}>FILTER:</span>
-            <select
-              data-testid="category-filter"
-              value={filter}
-              onChange={(e) => {
-                const nextFilter = e.target.value as TargetClass | "all";
-                setFilter(nextFilter);
-                const nextList = nextFilter === "all" ? candidates : candidates.filter((c) => c.target_type === nextFilter);
-                if (nextList.length > 0) handleSelectCandidate(nextList[0]);
-              }}
-              className="bg-slate-900 border border-slate-700 text-sm rounded-lg px-3 py-2 text-slate-200"
-              style={{
-                backgroundColor: '#0f172a',
-                border: '1px solid #334155',
-                fontSize: '0.85rem',
-                borderRadius: '0.5rem',
-                padding: '0.5rem 0.85rem',
-                color: '#e2e8f0',
-                cursor: 'pointer',
-                boxShadow: '0 2px 8px rgba(0, 0, 0, 0.4)',
-                fontFamily: 'ui-monospace, monospace'
-              }}
-            >
-              <option value="all">TODOS LOS OBJETOS ({candidates.length})</option>
-              <option value="planet_x">PLANET X CANDIDATES</option>
-              <option value="brown_dwarfs">BROWN DWARFS (ENANAS MARRONES)</option>
-              <option value="asteroids">ASTEROIDS (ASTEROIDES)</option>
-              <option value="comets">COMETS (COMETAS)</option>
-              <option value="stars">STARS (ESTRELLAS / CALIBRACIÓN)</option>
-            </select>
-          </div>
-        </header>
+        {/* Filtro + Upload */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+          <select
+            data-testid="category-filter"
+            value={filter}
+            onChange={(e) => {
+              const nextFilter = e.target.value as TargetClass | "all";
+              setFilter(nextFilter);
+              const nextList = nextFilter === "all" ? candidates : candidates.filter((c) => c.target_type === nextFilter);
+              if (nextList.length > 0) handleSelectCandidate(nextList[0]);
+            }}
+            style={{
+              backgroundColor: '#0f172a',
+              border: '1px solid #334155',
+              fontSize: '0.72rem',
+              borderRadius: '0.375rem',
+              padding: '0.3rem 0.6rem',
+              color: '#e2e8f0',
+              cursor: 'pointer',
+            }}
+          >
+            <option value="all">ALL ({candidates.length})</option>
+            <option value="planet_x">PLANET X</option>
+            <option value="brown_dwarfs">BROWN DWARFS</option>
+            <option value="asteroids">ASTEROIDS</option>
+            <option value="comets">COMETS</option>
+            <option value="stars">STARS</option>
+          </select>
+          <DatasetUploader
+            onDatasetLoaded={(newCandidates) => {
+              setCandidates(newCandidates);
+              if (newCandidates.length > 0) handleSelectCandidate(newCandidates[0]);
+            }}
+          />
+        </div>
+      </header>
 
-        {/* Importador Universal de Datos Oficiales de la NASA */}
-        <DatasetUploader
-          onDatasetLoaded={(newCandidates) => {
-            setCandidates(newCandidates);
-            if (newCandidates.length > 0) handleSelectCandidate(newCandidates[0]);
-          }}
-        />
+      {/* ── COCKPIT PRINCIPAL: 2 COLUMNAS ── */}
+      <div style={{
+        display: 'grid',
+        gridTemplateColumns: '280px 1fr',
+        flex: 1,
+        gap: 0,
+        overflow: 'hidden',
+        height: 'calc(100vh - 36px)',
+      }}>
 
-        {/* Buscador de Coordenadas y Presets Oficiales de la NASA */}
-        <CoordinateSearch
-          candidates={candidates}
-          onSelectCandidate={(c) => handleSelectCandidate(c)}
-          selectedCandidateId={selected.object_id}
-        />
-
-        {/* Mapa Celeste Global con Proyección Ecuatorial */}
-        <AllSkyMap
-          candidates={filtered}
-          selectedId={selected.object_id}
-          onSelect={(candidate) => handleSelectCandidate(candidate)}
-        />
-
-        {/* Visualizador de Épocas e Inspector Espectral */}
-        {selected && (
-          <div style={{ marginTop: '2rem' }}>
-            <SpherexVisualizer candidate={selected} />
-          </div>
-        )}
-
-        {/* Pie de Página Táctico */}
-        <footer style={{
-          marginTop: '2.5rem',
-          paddingTop: '1rem',
-          borderTop: '1px solid #1e293b',
+        {/* ── PANEL IZQUIERDO: Mapa Celeste + Lista de Candidatos ── */}
+        <aside style={{
           display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          flexWrap: 'wrap',
-          gap: '0.5rem',
-          fontSize: '0.75rem',
-          fontFamily: 'ui-monospace, monospace',
-          color: '#64748b'
+          flexDirection: 'column',
+          backgroundColor: '#060b14',
+          borderRight: '1px solid #1e293b',
+          overflow: 'hidden',
         }}>
-          <div>NASA Space Apps 2026 | Mission Status: <span style={{ color: '#10b981' }}>OPERATIONAL</span></div>
-          <div>AllWISE Calibrated Hybrid Pipeline | Haversine Spherical WCS</div>
-        </footer>
+          {/* AllSkyMap compacto */}
+          <div style={{ padding: '0.5rem', borderBottom: '1px solid #1e293b' }}>
+            <AllSkyMap
+              candidates={filtered}
+              selectedId={selected.object_id}
+              onSelect={(candidate) => handleSelectCandidate(candidate)}
+            />
+          </div>
 
+          {/* Búsqueda de coordenadas */}
+          <div style={{ padding: '0.5rem', borderBottom: '1px solid #1e293b' }}>
+            <CoordinateSearch
+              candidates={candidates}
+              onSelectCandidate={(c) => handleSelectCandidate(c)}
+              selectedCandidateId={selected.object_id}
+            />
+          </div>
+
+          {/* Lista de candidatos */}
+          <div style={{
+            flex: 1,
+            overflowY: 'auto',
+            padding: '0.25rem 0',
+          }}>
+            <div style={{
+              padding: '0.3rem 0.75rem',
+              fontSize: '0.65rem',
+              color: '#475569',
+              fontWeight: 700,
+              letterSpacing: '0.08em',
+              borderBottom: '1px solid #0f172a',
+            }}>
+              TARGETS — {filtered.length} OBJECTS
+            </div>
+            {filtered.map((c) => {
+              const isActive = c.object_id === selected.object_id;
+              const color = TYPE_COLOR[c.target_type] ?? '#94a3b8';
+              return (
+                <button
+                  key={c.object_id}
+                  onClick={() => handleSelectCandidate(c)}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.5rem',
+                    width: '100%',
+                    padding: '0.45rem 0.75rem',
+                    backgroundColor: isActive ? 'rgba(56,189,248,0.08)' : 'transparent',
+                    borderLeft: isActive ? `2px solid ${color}` : '2px solid transparent',
+                    border: 'none',
+                    borderBottom: '1px solid #0f172a',
+                    cursor: 'pointer',
+                    textAlign: 'left',
+                    color: isActive ? '#f8fafc' : '#94a3b8',
+                    transition: 'background 0.1s',
+                  }}
+                >
+                  <span style={{
+                    width: '7px', height: '7px', borderRadius: '50%',
+                    backgroundColor: color, flexShrink: 0,
+                  }} />
+                  <div style={{ overflow: 'hidden' }}>
+                    <div style={{ fontSize: '0.72rem', fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                      {c.object_id}
+                    </div>
+                    <div style={{ fontSize: '0.62rem', color: '#475569', display: 'flex', gap: '0.4rem' }}>
+                      <span style={{ color }}>{TYPE_LABEL[c.target_type] ?? c.target_type}</span>
+                      <span>{c.shift_arcsec.toFixed(2)}&quot;</span>
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Footer izquierdo */}
+          <div style={{
+            padding: '0.4rem 0.75rem',
+            borderTop: '1px solid #1e293b',
+            fontSize: '0.6rem',
+            color: '#334155',
+          }}>
+            Haversine Spherical WCS | AllWISE Pipeline
+          </div>
+        </aside>
+
+        {/* ── PANEL DERECHO: Blink Comparator + Espectro ── */}
+        <main style={{
+          overflowY: 'auto',
+          padding: '0.75rem',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '0.75rem',
+        }}>
+          {selected && <SpherexVisualizer candidate={selected} />}
+        </main>
       </div>
-    </main>
+    </div>
   );
 };
 
