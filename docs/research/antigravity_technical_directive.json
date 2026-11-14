@@ -1,0 +1,83 @@
+{
+  "protocol": "SOFTWARE_FACTORY_EGM_V3",
+  "agent_role": "Antigravity — Lead Systems Architect, Scientific Engine & Technical Documentation Specialist",
+  "mission": "Garantizar la solidez del motor astrofísico en backend, la infraestructura de despliegue en la nube de Azure, la calibración espectral de 102 bandas y la preparación de toda la documentación científica y guión de pitch para el jurado de la NASA.",
+  "scope": {
+    "files_owned": [
+      "app.py",
+      "spherex.py",
+      "config.json",
+      "data/benchmarks/*.json",
+      "data/candidates.json",
+      "Dockerfile",
+      "requirements.txt",
+      "run_windows.bat",
+      "run_linux_mac.sh",
+      "README.md",
+      "docs/research/*"
+    ],
+    "core_responsibilities": [
+      "Integridad del pipeline astrométrico WCS y fotometría continua en 102 bandas espectrales de SPHEREx",
+      "Suministro del paquete de benchmarks precargados en data/benchmarks/ (planet_x, wise0855, barnard, epsindib, rwaur, rdra) para que el frontend NUNCA dé 404",
+      "Persistencia segura de candidatos en data/candidates.json con bloqueo multihilo (threading.Lock)",
+      "Infraestructura de despliegue en Azure (vm-NASA-web) mediante Docker o Gunicorn en puerto 8001",
+      "Documentación científica de grado investigación y guión de presentación (Pitch de 3 minutos) para el equipo"
+    ]
+  },
+  "backend_specifications": {
+    "port": 8001,
+    "fits_processing": "Multi-Extension FITS (MEF) con reproyección tangencial WCS y sustracción de plano zodiacal",
+    "caching_strategy": "cutout_plan() con cuadrícula fija de 0.01 deg y cubos de tamaño [0.05, 0.1, 0.2, 0.4, 0.75] deg. Límite de 5 GB en disco.",
+    "failover_catalogs": [
+      "ESA Gaia TAP",
+      "Harvard CfA VizieR",
+      "CDS VizieR",
+      "IRSA SCS"
+    ],
+    "benchmark_datasets": {
+      "planet_x": "Desplazamiento angular 14.24 arcsec entre épocas, emisión térmica concentrada en detectores D5 y D6 (4.5 a 5.0 um)",
+      "wise0855": "Enana marrón T~250K, movimiento propio masivo de 8.1 arcsec/yr",
+      "barnard": "Estrella de Barnard, calibración cinemática con 10.3 arcsec/yr",
+      "epsindib": "Sistema binario de enanas marrones tipo T",
+      "rwaur": "Estrella variable T Tauri con variabilidad fotométrica",
+      "rdra": "Estrella variable Mira de periodo largo con fuerte absorción molecular"
+    }
+  },
+  "azure_cloud_deployment": {
+    "target_vm": "vm-NASA-web (Ubuntu 22.04 LTS)",
+    "docker_run_command": "docker run -d -p 80:8001 --restart always --name spherex-app spherex-viewer:latest",
+    "gunicorn_service": "gunicorn -w 2 --threads 8 --timeout 300 -b 0.0.0.0:8001 app:app",
+    "healthcheck": "curl -I http://localhost:8001/api/benchmarks"
+  },
+  "presentation_and_pitch_script": {
+    "duration_seconds": 180,
+    "title": "SPHEREx Blink Comparator & Spectral Explorer — Descubriendo el Planeta Nueve",
+    "sections": [
+      {
+        "time": "00:00 - 00:30",
+        "phase": "El Desafío & El Problema de Datos",
+        "speaker_notes": "Explicar que SPHEREx genera más de 1 billón de fuentes en 102 bandas cada 6 meses. La NASA necesita ojos humanos e IA para no perderse asteroides, enanas marrones y el hipotético Planeta Nueve."
+      },
+      {
+        "time": "00:30 - 01:15",
+        "phase": "Nuestra Solución: La Fusión Tombaugh + Infrarrojo Profundo",
+        "speaker_notes": "Demostrar en vivo el lienzo doble: arriba el Blink Comparator de Tombaugh en negativo para detectar parpadeo de movimiento en segundos; abajo el Coadd RGB infrarrojo que revela al instante si el objeto es frío (térmico) o caliente."
+      },
+      {
+        "time": "01:15 - 02:00",
+        "phase": "Demostración de Ciencia Ciudadana y Medición Astrométrica",
+        "speaker_notes": "Usar la herramienta de medición (Ruler) en vivo entre dos fechas de SPHEREx. Mostrar el cálculo automático de velocidad angular (arcsec/año) y registrar al candidato PX-001 con su espectro completo de 102 bandas."
+      },
+      {
+        "time": "02:00 - 02:30",
+        "phase": "Arquitectura Robusta y Escalabilidad",
+        "speaker_notes": "Mencionar la discretización de recortes WCS, caché espacial que reduce el 95% del ancho de banda hacia IRSA y el despliegue en contenedor en Azure."
+      },
+      {
+        "time": "02:30 - 03:00",
+        "phase": "Llamado a la Acción y Conclusión",
+        "speaker_notes": "Cierre contundente: transformar terabytes de datos cósmicos en descubrimientos accesibles para cualquier persona en la Tierra."
+      }
+    ]
+  }
+}

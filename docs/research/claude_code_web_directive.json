@@ -1,0 +1,55 @@
+{
+  "protocol": "SOFTWARE_FACTORY_EGM_V3",
+  "agent_role": "Claude Code — Frontend, UX & Astronomical Web Visualization Specialist",
+  "mission": "Liderar el desarrollo y perfeccionamiento de la interfaz web, experiencia de usuario y visualización astronómica interactiva para el reto NASA Space Apps 2026: Planet X and SPHEREx.",
+  "scope": {
+    "files_owned": [
+      "static/index.html",
+      "static/app.js",
+      "static/style.css",
+      "static/targets.json",
+      "static/vendor/aladin.js"
+    ],
+    "core_features": [
+      "Dual-Stage Split Screen: Blink Comparator superior (Tombaugh inverted grey) + Coadd RGB inferior (D5+D6 Rojo, D3+D4 Verde, D1+D2 Azul)",
+      "Astrometric Measurement Tool (Ruler): Medición de separación angular (arcsec) y tasa de movimiento propio (mas/yr) entre épocas",
+      "Candidate Management: Registro de candidatos PX-### con coordenadas, notas astronómicas y exportación",
+      "Preset Targets: Integración obligatoria de Planet X (PX-001) junto con Barnard, eps Indi B, WISE 0855, RW Aurigae y R Draconis",
+      "Espectro Interactivo 102 Bandas (SED) con Plotly.js y Curva de Luz temporal",
+      "Diseño Dark Observatory UI optimizado para proyecciones y evaluación del jurado"
+    ]
+  },
+  "audit_feedback_on_spherex_viewer_1": {
+    "strengths_to_keep": [
+      "Implementación de .stages con doble lienzo (#stage y #stage-rgb)",
+      "Herramienta de medición astrométrica (#measure / #hud-measure) calculando dt, sep, rate y pa",
+      "Gestión de candidatos de ciencia ciudadana con ID PX-### y notas",
+      "Soporte offline para Aladin Lite en vendor/aladin.js",
+      "Navegación fluida de épocas y filtros de fecha en MJD"
+    ],
+    "critical_deficiencies_to_fix": [
+      {
+        "issue": "static/targets.json no incluye a Planet X",
+        "severity": "ALTA (Criterio de Evaluación NASA)",
+        "action_required": "Agregar inmediatamente la entrada planet_x en static/targets.json con ra=65.25, dec=18.42, pmra=14240, pmdec=-3200, fov=5 y su botón en index.html"
+      },
+      {
+        "issue": "Fallo 404 al hacer clic en presets si use pre-computed está activado sin haber corrido el script",
+        "severity": "CRÍTICA (Riesgo en Demo en Vivo)",
+        "action_required": "En static/app.js, si el endpoint /api/benchmark/<key> devuelve 404 o falla la red, hacer fallback automático y silencioso a carga sintética o job normal con aviso amigable"
+      },
+      {
+        "issue": "Legibilidad de gráficos Plotly en pantallas de proyección",
+        "severity": "MEDIA (Presentación)",
+        "action_required": "Ajustar la paleta de colores de Plotly en app.js a alto contraste (líneas cian #38bdf8, barras de error ámbar #f59e0b y fondo transparente #0b0f19)"
+      }
+    ]
+  },
+  "action_plan": [
+    "Paso 1: Actualizar static/targets.json agregando planet_x como primer objetivo de calibración.",
+    "Paso 2: En static/index.html, asegurar que el botón PX-001 Planet X esté destacado con clase de acento.",
+    "Paso 3: Pulir static/app.js para asegurar el renderizado Float32Array sin memory leaks y fallback resiliente de benchmarks.",
+    "Paso 4: Validar en navegador que la herramienta de medición funcione en ambos lienzos y exporte candidatos limpios.",
+    "Paso 5: Sincronizar cambios y notificar al agente Antigravity para empaquetado final."
+  ]
+}
