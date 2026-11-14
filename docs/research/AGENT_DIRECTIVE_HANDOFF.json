@@ -1,0 +1,132 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "directive_version": "2.0.0",
+  "generated_at": "2026-11-14T22:45:00Z",
+  "target_agent": "Antigravity Remote Subagent / Peer Agent",
+  "mission_context": {
+    "challenge_name": "Planet X and SPHEREx",
+    "event": "NASA Space Apps Challenge 2026",
+    "category": ["Astrophysics", "Planets & Moons", "Software"],
+    "difficulty": "ADVANCED",
+    "team_name": "krishna X space",
+    "challenge_url": "https://www.spaceappschallenge.org/nasa-space-apps-challenge/challenges/planet-x-and-spherex/",
+    "inspiration": "Backyard Worlds: Planet 9 (Zooniverse) & WiseView (byw.tools/wiseview)",
+    "official_datasources": [
+      "https://irsa.ipac.caltech.edu/Missions/spherex.html",
+      "https://irsa.ipac.caltech.edu/ibe/data/spherex/",
+      "https://caltech-ipac.github.io/irsa-tutorials/",
+      "https://archive.stsci.edu/missions-and-data/gaia",
+      "https://data.asc-csa.gc.ca/dataset/neossat"
+    ]
+  },
+  "evaluation_rubric_nasa_2026": {
+    "pertinencia": {
+      "target_score": 5,
+      "requirement": "Integración profunda y auténtica de datos FITS/WCS de SPHEREx (IRSA SIAv2), sin recurrir a simulaciones estáticas WebP superficiales."
+    },
+    "validez": {
+      "target_score": 5,
+      "requirement": "Precisión matemática en reproyección astrométrica (reproject_interp), sustracción zodi, fotometría de apertura r=2px y propagación de movimiento propio Gaia DR3."
+    },
+    "creatividad": {
+      "target_score": 5,
+      "requirement": "Doble lienzo astronómico (Blink Comparator invertido superior + Falso Color RGB infrarrojo inferior) y sustracción temporal diff-median para aislar dipolos."
+    },
+    "presentacion": {
+      "target_score": 5,
+      "requirement": "Estética de observatorio profesional tipo WiseView (fondo oscuro, HUD de coordenadas sexagesimales, espectro continuo SED en Plotly, Aladin Lite, pestaña de telemetría/log)."
+    },
+    "impacto": {
+      "target_score": 5,
+      "requirement": "Herramienta pública intuitiva y ágil para ciencia ciudadana que permite a cualquier usuario descubrir enanas marrones, asteroides o el hipotético Planet X."
+    }
+  },
+  "architecture_principles": {
+    "golden_rule": "No hacer cohetes para cruzar la calle (KISS & Lean Architecture)",
+    "stack": {
+      "backend": "Python 3.11+ / FastAPI (o Flask con Gunicorn) + Uvicorn + DuckDB",
+      "frontend": "HTML5 Canvas Float32 2D Engine + Plotly.js + CDS Aladin Lite + CSS nativo optimizado",
+      "packaging": "Docker / Standalone Batch Runner (run_windows.bat / run_linux_mac.sh)"
+    },
+    "port_management": {
+      "default_port": 8001,
+      "rationale": "El puerto 8000 en Windows con WSL/Hyper-V genera [WinError 10013] por reservas de sockets del SO. Usar PORT=8001 previene conflictos."
+    }
+  },
+  "data_bottleneck_solutions": {
+    "problem_statement": "Consultas síncronas a IRSA SIAv2 durante eventos en vivo sufren latencias de 30-90 segundos, timeouts y cuellos de botella de red.",
+    "solutions_implemented": [
+      {
+        "mechanism": "Pre-computed Official Benchmarks",
+        "directory": "data/benchmarks/",
+        "latency_target": "< 50 ms",
+        "targets": [
+          {"id": "planet_x", "name": "Planet X (PX-001)", "ra": 210.125, "dec": -15.4, "feature": "Emisión térmica D5/D6, salto 14.2 arcsec"},
+          {"id": "wise0855", "name": "WISE 0855-0714", "ra": 133.795129, "dec": -7.245147, "feature": "Enana marrón más fría (T=250K), PM 8.1 arcsec/yr"},
+          {"id": "barnard", "name": "Barnard's Star", "ra": 269.452075, "dec": 4.693391, "feature": "Mayor movimiento propio del cielo (10.36 arcsec/yr)"},
+          {"id": "epsindib", "name": "eps Indi B", "ra": 331.043833, "dec": -56.782694, "feature": "Sistema binario de enanas marrones cercanas"},
+          {"id": "rwaur", "name": "RW Aurigae", "ra": 76.956417, "dec": 30.401408, "feature": "Estrella variable T Tauri con variabilidad cromática"},
+          {"id": "rdra", "name": "R Draconis", "ra": 248.167417, "dec": 66.755, "feature": "Variable pulsante tipo Mira"}
+        ]
+      },
+      {
+        "mechanism": "Multi-tier Disk Cache",
+        "directory": "data/cache/",
+        "policy": "SHA-1 hashing de URLs, LRU pruning con cota máxima de 5 GB"
+      },
+      {
+        "mechanism": "Multi-mirror Catalog Fallback",
+        "catalogs": {
+          "gaia": ["ESA Gaia TAP (gea.esac.esa.int)", "VizieR CfA Harvard mirror", "CDS VizieR TAP", "IRSA Simple Cone Search"],
+          "allwise": ["IRSA SCS", "IRSA TAP", "VizieR CfA Harvard", "CDS VizieR TAP"],
+          "catwise": ["IRSA SCS", "IRSA TAP", "VizieR CfA Harvard", "CDS VizieR TAP"]
+        }
+      }
+    ]
+  },
+  "astronomical_rendering_specifications": {
+    "dual_canvas_architecture": {
+      "upper_stage": {
+        "canvas_id": "view",
+        "resolution": "640x420 (devicePixelRatio adaptativo)",
+        "purpose": "Digital Blink Comparator animado entre épocas separadas 6 meses",
+        "default_stretch": "asinh",
+        "default_colormap": "inv (placa negativa Clyde Tombaugh: estrellas negras, fondo blanco)",
+        "diverging_math": "diff-median (sustracción de mediana para aislar fuentes móviles)"
+      },
+      "lower_stage": {
+        "canvas_id": "view-rgb",
+        "resolution": "640x200 (devicePixelRatio adaptativo)",
+        "purpose": "Co-adición profunda de todo el relevamiento en falso color infrarrojo",
+        "rgb_band_mapping": {
+          "red_channel": "Detectores D5 + D6 (3.83 – 5.00 µm) -> Emisión térmica fría",
+          "green_channel": "Detectores D3 + D4 (1.63 – 3.82 µm) -> Transición infrarroja",
+          "blue_channel": "Detectores D1 + D2 (0.75 – 1.62 µm) -> Infrarrojo cercano estelar"
+        }
+      }
+    },
+    "scientific_hud": {
+      "tracking": ["Ascensión Recta (Sexagesimal hh mm ss & Grados)", "Declinación (Sexagesimal dd mm ss & Grados)", "Píxel Tangencial (X, Y)", "Flujo Calibrado (MJy/sr o señal-a-ruido σ)"],
+      "compass": "Orientación astronómica estándar: Norte hacia Arriba (↑), Este hacia la Izquierda (←)"
+    },
+    "interactive_overlays": [
+      {"name": "target_crosshair", "color": "#5cc8ffcc", "behavior": "Retícula central con espacio libre"},
+      {"name": "gaia_dr3", "color": "#ff8a3d", "behavior": "Vector de movimiento propio proyectado al año de observación MJD"},
+      {"name": "scale_bar", "color": "#ffffff", "behavior": "Barra de escala dinámica en segundos de arco"}
+    ]
+  },
+  "egm_quality_invariants": {
+    "payload_limit_kb": 50.0,
+    "ui_frame_rate_fps": 60,
+    "zero_blank_screen_rule": "Al cargar sin parámetros, la aplicación debe arrancar inmediatamente con el benchmark pre-cargado de WISE 0855 o Planet X en < 50ms.",
+    "error_containment": "Todos los fallos de red o de corte FITS deben redirigirse a la pestaña de Log/Telemetría sin interrumpir la animación del visor."
+  },
+  "execution_instructions_for_remote_agent": [
+    "1. Descomprimir el archivo 'spherex-viewer-v2-optimized.zip'.",
+    "2. Verificar que existan los benchmarks en 'data/benchmarks/*.json'.",
+    "3. En Windows, ejecutar 'run_windows.bat' (o 'python app.py' asegurando PORT=8001).",
+    "4. Abrir http://localhost:8001 en el navegador.",
+    "5. Comprobar que el doble lienzo (Blink superior + Falso Color inferior) renderice inmediatamente con WISE 0855 o Planet X.",
+    "6. Verificar el espectro interactivo de 102 canales en la pestaña '102-Band Spectrum' y el cono de Gaia DR3."
+  ]
+}
