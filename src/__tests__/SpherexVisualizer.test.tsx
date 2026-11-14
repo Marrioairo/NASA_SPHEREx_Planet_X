@@ -90,5 +90,44 @@ describe('SpherexVisualizer TDD Suite', () => {
     expect(aladinLink.getAttribute('href')).toContain('aladin.cds.unistra.fr/AladinLite');
     expect(aladinLink.getAttribute('href')).toContain('target=210.1250%20-15.4000');
   });
+
+  it('permite calibrar el Blink Comparator de Clyde Tombaugh (velocidad, negativo e imagen onion-skin)', () => {
+    render(<SpherexVisualizer candidate={mockCandidate} />);
+
+    // Selector de velocidad
+    const speedSelect = screen.getByTestId('blink-speed-select') as HTMLSelectElement;
+    expect(speedSelect.value).toBe('800');
+    fireEvent.change(speedSelect, { target: { value: '500' } });
+    expect(speedSelect.value).toBe('500');
+
+    // Negativo fotográfico (Invertir Píxeles)
+    const invertBtn = screen.getByTestId('invert-pixels-button');
+    expect(invertBtn).toHaveTextContent('NEGATIVO (TOMBAUGH)');
+    fireEvent.click(invertBtn);
+    expect(invertBtn).toHaveTextContent('NEGATIVO [ACTIVO]');
+
+    // Superposición Onion-Skin
+    const onionBtn = screen.getByTestId('onion-skin-button');
+    fireEvent.click(onionBtn);
+    expect(screen.getByTestId('current-epoch-badge')).toHaveTextContent('Onion-Skin');
+  });
+
+  it('permite desplegar la justificación astrofísica de las 102 bandas frente a 3 filtros', () => {
+    render(<SpherexVisualizer candidate={mockCandidate} />);
+
+    // Panel cerrado por defecto
+    expect(screen.queryByTestId('spectral-justification-panel')).not.toBeInTheDocument();
+
+    // Click en botón de justificación
+    const toggleJustificationBtn = screen.getByTestId('toggle-justification-button');
+    fireEvent.click(toggleJustificationBtn);
+
+    // Ahora debe estar visible con la justificación
+    const panel = screen.getByTestId('spectral-justification-panel');
+    expect(panel).toBeInTheDocument();
+    expect(panel).toHaveTextContent('Metano (CH₄)');
+    expect(panel).toHaveTextContent('Planeta X');
+  });
 });
+
 

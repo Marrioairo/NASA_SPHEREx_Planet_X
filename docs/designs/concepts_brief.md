@@ -41,3 +41,4 @@
 - **Sanitización XSS:** Micro-recortes SVG generados con plantillas sanitizadas y codificación segura de caracteres URI.
 - **Accesibilidad y Semántica:** Elementos semánticos `<header>`, `<main>`, `<aside>`, roles ARIA en alertas de detección.
 - **Rendimiento 60 FPS:** Límite DOM de 100 candidatos con ordenación por movimiento propio más significativo, cero re-renders pesados en el bucle de blink.
+
