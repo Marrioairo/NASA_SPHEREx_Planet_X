@@ -1,0 +1,274 @@
+{
+  "project": {
+    "name": "NASA Space Apps 2026 - Planet X & SPHEREx Research",
+    "challenge": {
+      "title": "Planet X and SPHEREx",
+      "official_url": "https://www.spaceappschallenge.org/nasa-space-apps-challenge/challenges/planet-x-and-spherex/",
+      "difficulty": "ADVANCED",
+      "categories": ["Astrophysics", "Planets & Moons", "Software"],
+      "objective": "Crear una herramienta web pública para visualizar imágenes del cielo SPHEREx y detectar objetos que se mueven entre épocas de observación mediante un Blink Comparator digital.",
+      "key_technique": "Blink Comparator (digital)",
+      "inspiration": "Backyard Worlds: Planet 9 (Zooniverse citizen science)"
+    },
+    "team": {
+      "repository": "https://github.com/Marrioairo/NASA_SPHEREx_Planet_X",
+      "scope_of_this_repo": "Investigación científica pura — sin código del proyecto principal",
+      "audience": ["Jueces NASA Space Apps", "Comunidad científica", "Colaboradores open-source"]
+    },
+    "mission_context": {
+      "spherex_launch": "Marzo 2025",
+      "spherex_status": "Operacional — mapeo del cielo en curso",
+      "data_releases_expected": ["QR1", "QR2", "QR3", "DR1"],
+      "scientific_goal": "Detección de objetos en movimiento (TNOs, brown dwarfs, asteroides) mediante comparación multi-época de imágenes NIR"
+    }
+  },
+
+  "official_sources": [
+    {
+      "name": "SPHEREx Mission (NASA/JPL-Caltech)",
+      "url": "https://spherex.caltech.edu/",
+      "irsa_page": "https://irsa.ipac.caltech.edu/Missions/spherex.html",
+      "type": "mission_primary",
+      "relevance": "Instrumento principal del reto — 102 bandas NIR, 4 mapas del cielo completo",
+      "data_formats": ["FITS MEF", "VOTable", "IPAC table", "CSV"],
+      "api_endpoints": []
+    },
+    {
+      "name": "IRSA/IPAC Data Access",
+      "url": "https://irsa.ipac.caltech.edu/",
+      "type": "archive_primary",
+      "relevance": "Archivo oficial de datos SPHEREx — TAP, SIAv2, cloud S3, IBE browse",
+      "data_formats": ["FITS MEF", "All-Sky Cubes", "VOTable", "IPAC table", "CSV"],
+      "api_endpoints": [
+        "https://irsa.ipac.caltech.edu/TAP",
+        "https://irsa.ipac.caltech.edu/SIA",
+        "https://irsa.ipac.caltech.edu/ibe/data/spherex/",
+        "s3://nasa-irsa-spherex"
+      ],
+      "notes": "El collection_id exacto para SIAv2 debe descubrirse via GET /SIA/capabilities. No usar 'COLLECTION=spherex' sin verificar."
+    },
+    {
+      "name": "IRSA Tutorials (Caltech-IPAC)",
+      "url": "https://caltech-ipac.github.io/irsa-tutorials/",
+      "type": "documentation",
+      "relevance": "Notebooks Python oficiales para acceso a datos SPHEREx vía pyvo y astroquery",
+      "data_formats": ["Jupyter Notebook", "Python"],
+      "api_endpoints": []
+    },
+    {
+      "name": "Gaia DR3 (ESA)",
+      "url": "https://gea.esac.esa.int/archive/",
+      "stscI_url": "https://archive.stsci.edu/missions-and-data/gaia",
+      "type": "catalog_supporting",
+      "relevance": "Catálogo de referencia para astrometría, proper motions y cross-match con SPHEREx",
+      "data_formats": ["VOTable", "CSV", "FITS"],
+      "api_endpoints": [
+        "https://gea.esac.esa.int/tap-server/tap/sync",
+        "https://mast.stsci.edu"
+      ],
+      "key_table": "gaiadr3.gaia_source",
+      "brown_dwarf_heuristic": {
+        "note": "Criterios de la comunidad, no oficiales de Gaia",
+        "parallax_mas_gt": 20,
+        "pm_masyr_gt": 150,
+        "phot_g_mean_mag_gt": 18.0,
+        "bp_rp_gt": 2.0
+      }
+    },
+    {
+      "name": "NEOSSat (Canadian Space Agency)",
+      "url": "https://data.asc-csa.gc.ca/dataset/neossat",
+      "csa_page": "https://www.asc-csa.gc.ca/eng/satellites/neossat/",
+      "github_tutorial": "https://github.com/asc-csa/NEOSSAT_Tutorial",
+      "type": "mission_supporting_optional",
+      "required_by_challenge": false,
+      "relevance": "Telescopio espacial dedicado a NEOs — fuente OPCIONAL de validación cruzada para asteroides. NO requerida por el reto principal.",
+      "data_formats": ["FITS RAW", "FITS CLEAN (_clean.fits)", "FITS COR (_cor.fits.gz)", "FITS CORD (_cord.fits.gz)"],
+      "api_endpoints": ["https://data.asc-csa.gc.ca/dataset/neossat"],
+      "instrument": {
+        "telescope": "15cm Maksutov",
+        "detector": "CCD",
+        "plate_scale_arcsec_px": 3,
+        "fov_deg": 0.85,
+        "wcs_reference": "Tycho-2 / CMC",
+        "reports_to": "Minor Planet Center (MPC)"
+      }
+    },
+    {
+      "name": "OpenCADC / pyCADC",
+      "url": "https://github.com/opencadc",
+      "type": "tooling",
+      "relevance": "Canadian Astronomy Data Centre — herramientas Python para acceso programático a datos CADC (incluye NEOSSat)",
+      "data_formats": ["FITS"],
+      "api_endpoints": []
+    },
+    {
+      "name": "WISEView (Backyard Worlds)",
+      "url": "http://byw.tools/wiseview",
+      "type": "benchmark_tool",
+      "relevance": "Herramienta de referencia de Blink Comparator — validación de UX y confirmación de benchmark",
+      "data_formats": ["Visualización web (WISE coadds)"],
+      "api_endpoints": [],
+      "benchmark_params": {
+        "object": "WISE J0855-0714",
+        "ra_deg": 133.786245,
+        "dec_deg": -7.244372,
+        "blink_interval_ms": 500,
+        "sliding_window_years": 0.5,
+        "band": "WISE W2 (4.6 µm)"
+      }
+    }
+  ],
+
+  "scientific_background": {
+    "spherex_instrument": {
+      "full_name": "Spectro-Photometer for the History of the Universe, Epoch of Reionization and Ices Explorer",
+      "telescope_aperture_cm": 20,
+      "detectors": "Teledyne H2RG HgCdTe arrays con Linear Variable Filters (LVF)",
+      "wavelength_range_um": [0.75, 5.0],
+      "spectral_resolution": {
+        "R_0.75_2.42um": 41,
+        "R_2.42_5.0um": 135,
+        "R_range_approx": [35, 130]
+      },
+      "sky_coverage": "Todo el cielo cada 6 meses",
+      "total_full_sky_maps": 4,
+      "cataloged_objects_approx": ">1 billion"
+    },
+    "spectral_bands": {
+      "count": 102,
+      "distribution": "Bandas contiguas NIR distribuidas sobre 6 filtros LVF",
+      "science_per_range": {
+        "LVF1_0.75_1.10um": {"R": 41, "science": "Estrellas tempranas, polvo circumestelar"},
+        "LVF2_1.10_1.60um": {"R": 41, "science": "Poblaciones estelares, galaxias z~1-2"},
+        "LVF3_1.60_2.42um": {"R": 41, "science": "Hielos H2O/CO2, galaxias z~2-4"},
+        "LVF4_2.42_3.50um": {"R": 135, "science": "Polvo interestelar, AGN"},
+        "LVF5_3.50_4.50um": {"R": 135, "science": "Hielos complejos, enanas marrones frías"},
+        "LVF6_4.50_5.00um": {"R": 135, "science": "CO, objetos muy fríos (T/Y dwarfs)"}
+      },
+      "caveat": "La distribución exacta de las 102 bandas entre filtros está en los productos de calibración de IRSA. Verificar spherex.artifact."
+    },
+    "detection_methods": {
+      "primary": "Blink Comparator digital multi-época",
+      "secondary": [
+        "Cross-match con Gaia DR3 (proper motion)",
+        "Cross-match con 2MASS/WISE (color-color)",
+        "Análisis de diferencia de imágenes (image subtraction)"
+      ],
+      "target_signatures": {
+        "tno_planet_x_candidate": "Movimiento lento (~arcsec/hr), sin contraparte en catálogos estelares, color muy rojo IR",
+        "brown_dwarf": "Alto proper motion (>150 mas/yr heurístico), color rojo (bp_rp>2.0 heurístico), g>18",
+        "asteroid": "Movimiento rápido, trayectoria lineal",
+        "artifact_false_positive": "Rayos cósmicos, trazas de satélites, reflejos ópticos — a filtrar"
+      }
+    },
+    "target_objects": {
+      "tno": "Objetos transneptunianos — Planet X como candidato HIPOTÉTICO (no confirmado)",
+      "brown_dwarfs": "Enanas marrones L/T/Y — benchmark real: WISE J0855-0714",
+      "neo": "Objetos cercanos a la Tierra — validación opcional con NEOSSat",
+      "artifacts": "Falsos positivos a filtrar antes de reportar candidatos"
+    }
+  },
+
+  "data_ecosystem": {
+    "primary_archive": {
+      "name": "IRSA/IPAC",
+      "tap_endpoint": "https://irsa.ipac.caltech.edu/TAP",
+      "sia_v2_endpoint": "https://irsa.ipac.caltech.edu/SIA",
+      "sia_collection_discovery": "GET https://irsa.ipac.caltech.edu/SIA/capabilities",
+      "cloud_bucket": "s3://nasa-irsa-spherex",
+      "http_browse": "https://irsa.ipac.caltech.edu/ibe/data/spherex/",
+      "main_tables": ["spherex.artifact", "spherex.observation"],
+      "join_pattern": "spherex.artifact JOIN spherex.observation ON artifact.obs_id = observation.obs_id",
+      "data_releases": {
+        "QR1": "Quick Release 1 — calibración inicial",
+        "QR2": "Quick Release 2",
+        "QR3": "Quick Release 3 — cobertura robusta",
+        "DR1": "Data Release 1 — all-sky cubes completos"
+      }
+    },
+    "supporting_catalogs": [
+      {"name": "Gaia DR3", "table": "gaiadr3.gaia_source", "endpoint": "https://gea.esac.esa.int/tap-server/tap/sync"},
+      {"name": "2MASS (via Gaia)", "table": "gaiadr3.tmass_psc_xsc_best_neighbour", "endpoint": "same as Gaia TAP"},
+      {"name": "AllWISE (via Gaia)", "table": "gaiadr3.allwise_best_neighbour", "endpoint": "same as Gaia TAP"},
+      {"name": "NEOSSat", "endpoint": "https://data.asc-csa.gc.ca/dataset/neossat", "optional": true}
+    ],
+    "access_protocols": [
+      {"protocol": "TAP (ADQL)", "library": "pyvo.dal.TAPService", "use": "Queries sobre tablas SPHEREx y Gaia"},
+      {"protocol": "SIAv2", "library": "pyvo.dal.SIAService", "use": "Cutouts de imágenes por posición/banda"},
+      {"protocol": "S3", "library": "boto3 / s3fs", "use": "Descarga masiva de productos FITS"},
+      {"protocol": "HTTP IBE", "library": "requests", "use": "Browse directo de archivos FITS por release"},
+      {"protocol": "astroquery", "library": "astroquery.ipac.irsa", "use": "Wrapper Python de alto nivel para IRSA"}
+    ]
+  },
+
+  "blink_comparator_science": {
+    "history": {
+      "1904": "Carl Pulfrich inventa el stereocomparador para fotogrametría",
+      "1930": "Clyde Tombaugh descubre Plutón usando blink comparator en Observatorio Lowell",
+      "1990s": "Digitalización de placas fotográficas — primeros blink comparators software",
+      "2017": "Backyard Worlds: Planet 9 (Zooniverse) con datos WISE",
+      "2025": "SPHEREx habilita blink multi-banda en 102 canales NIR"
+    },
+    "modern_implementation": {
+      "correct_technique": "Cross-fade animado continuo (NO toggle binario A/B)",
+      "frame_interval_ms": 500,
+      "sliding_window_years": 0.5,
+      "alignment_method": "WCS-based reprojection (Astropy WCS)",
+      "artifacts_to_filter": ["cosmic rays", "satellite trails", "optical ghosts", "detector hot pixels"],
+      "reference_tool": "WISEView (http://byw.tools/wiseview)"
+    },
+    "benchmark_objects": [
+      {
+        "name": "WISE J0855-0714",
+        "type": "Y4 brown dwarf (coldest known free-floating BD)",
+        "ra_deg": 133.786245,
+        "dec_deg": -7.244372,
+        "source": "WISEView / Backyard Worlds — CONFIRMADO en imagen",
+        "role": "Benchmark de validación del Blink Comparator",
+        "wiseview_url": "http://byw.tools/wiseview#ra=133.786245&dec=-7.244372&size=176&band=2&speed=500"
+      }
+    ]
+  },
+
+  "evaluation_criteria": [
+    {"criterion": "Scientific Accuracy", "weight": "Alto", "description": "Uso correcto de datos SPHEREx, bandas NIR y técnicas de detección comprobadas"},
+    {"criterion": "Technical Implementation", "weight": "Alto", "description": "Blink Comparator funcional con cross-fade animado, alineación WCS correcta"},
+    {"criterion": "Public Accessibility", "weight": "Medio", "description": "Web tool pública, UX accesible para citizen scientists sin jerga técnica"},
+    {"criterion": "Data Provenance", "weight": "Medio", "description": "Trazabilidad a IRSA/IPAC, uso de APIs oficiales, no datos inventados"},
+    {"criterion": "Innovation", "weight": "Medio", "description": "Valor añadido sobre Backyard Worlds / WISEView existentes"},
+    {"criterion": "Documentation", "weight": "Bajo", "description": "README científico riguroso, referencias, reproducibilidad, licencia MIT"}
+  ],
+
+  "readme_sections": [
+    {"section": "Title & Badges", "content": "Nombre del proyecto, badges NASA/difficulty/status/license"},
+    {"section": "Challenge Overview", "content": "Descripción oficial del reto Planet X & SPHEREx con URL oficial"},
+    {"section": "SPHEREx Science Context", "content": "Tabla de parámetros del instrumento, objetivo científico"},
+    {"section": "The 102 Spectral Bands", "content": "Tabla LVF1-6 con rangos wavelength, R, y ciencia por banda"},
+    {"section": "Blink Comparator: Tombaugh to Digital", "content": "Historia 1904→2025, implementación correcta (cross-fade, NO toggle)"},
+    {"section": "Official Data Sources", "content": "Tabla con todas las fuentes, URLs, formatos y APIs verificadas"},
+    {"section": "Benchmark Objects", "content": "WISE J0855-0714 y criterios de selección de candidatos"},
+    {"section": "Evaluation Criteria", "content": "Tabla de criterios de evaluación del jurado NASA Space Apps"},
+    {"section": "References", "content": "Bibliografía científica y técnica verificada"}
+  ],
+
+  "incongruencias_corregidas": [
+    {"id": 1, "issue": "NEOSSat presentada como fuente requerida", "correction": "OPCIONAL — no mencionada en el reto oficial"},
+    {"id": 2, "issue": "COLLECTION=spherex en SIAv2 sin verificar", "correction": "Debe descubrirse vía GET /SIA/capabilities"},
+    {"id": 3, "issue": "/api/cutout presentado como endpoint de IRSA", "correction": "Es un wrapper interno (FastAPI proxy), no un endpoint de IRSA"},
+    {"id": 4, "issue": "Criterios Gaia para brown dwarfs presentados como oficiales", "correction": "Son heurísticas de la comunidad científica, no definiciones oficiales de Gaia"},
+    {"id": 5, "issue": "Mezcla de estado del proyecto con hechos científicos", "correction": "README de investigación excluye endpoints, tests, VM, Pydantic"},
+    {"id": 6, "issue": "Planet X tratado como objeto confirmado", "correction": "Es hipotético — matizar como 'candidato hipotético'"}
+  ],
+
+  "software_factory_protocol": {
+    "model": "Elephant-Goldfish Model (EGM)",
+    "elephant_role": "Guardián de invariantes astrofísicos y especificaciones oficiales sin alucinaciones",
+    "goldfish_role": "Auditor sin sesgo que revisa la calidad, coherencia y veracidad como juez de NASA",
+    "principles": [
+      "Spec-First: toda implementación deriva de la investigación teórica",
+      "KISS: código y documentación directa sin sobre-ingeniería",
+      "Zero-API-Hallucination: uso exclusivo de endpoints y estándares IVOA oficiales (TAP, SIAv2)"
+    ]
+  }
+}
