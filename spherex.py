@@ -255,20 +255,69 @@ def b64_u8(a):
     return base64.b64encode(np.ascontiguousarray(a, dtype=np.uint8).tobytes()).decode()
 
 
-# ----------------------------------------------------------------------------- SIA
+# ----------------------------------------------------------------------------- SIA & Circuit Breaker
+_SIA_CIRCUIT = {
+    "state": "CLOSED",      # "CLOSED", "OPEN", "HALF-OPEN"
+    "failures": 0,
+    "last_failure": 0.0,
+    "cooldown_sec": 30.0,
+    "last_error": None,
+}
+_CIRCUIT_LOCK = threading.Lock()
+
+
+def sia_circuit_status():
+    with _CIRCUIT_LOCK:
+        if _SIA_CIRCUIT["state"] == "OPEN":
+            if time.time() - _SIA_CIRCUIT["last_failure"] > _SIA_CIRCUIT["cooldown_sec"]:
+                _SIA_CIRCUIT["state"] = "HALF-OPEN"
+        return dict(_SIA_CIRCUIT)
+
+
+def _record_sia_failure(err_msg):
+    with _CIRCUIT_LOCK:
+        _SIA_CIRCUIT["failures"] += 1
+        _SIA_CIRCUIT["last_failure"] = time.time()
+        _SIA_CIRCUIT["state"] = "OPEN"
+        _SIA_CIRCUIT["last_error"] = str(err_msg)[:200]
+
+
+def _record_sia_success():
+    with _CIRCUIT_LOCK:
+        _SIA_CIRCUIT["failures"] = 0
+        _SIA_CIRCUIT["state"] = "CLOSED"
+        _SIA_CIRCUIT["last_error"] = None
+
+
 def sia_query(ra, dec, radius_deg=1.0 / 3600):
-    """Return a list of exposures (dicts) overlapping (ra, dec) in all collections."""
+    """Return a list of exposures (dicts) overlapping (ra, dec) in all collections.
+    Protected by high-availability fast-fail Circuit Breaker to prevent thread starvation."""
+    circuit = sia_circuit_status()
+    if circuit["state"] == "OPEN":
+        for coll in CFG.collections:
+            LAST_SIA[coll] = dict(error=f"Circuit Breaker OPEN: NASA/IPAC archive busy ({circuit['last_error']})")
+        return []
+
     cols = CFG.discover()
     out, seen = [], set()
+    sia_timeout = CFG.data.get("sia_timeout", (4.0, 8.0))
     for coll in cols:
         url = (f"{CFG['sia_url']}?COLLECTION={coll}"
                f"&POS=CIRCLE+{ra:.7f}+{dec:.7f}+{radius_deg:.7f}&RESPONSEFORMAT=VOTABLE")
         try:
-            raw = http_get(url, timeout=(10, 120), cache=True, max_age=CFG.data.get("sia_cache_hours", 3) * 3600)
+            raw = http_get(url, timeout=sia_timeout, retries=1, cache=True, max_age=CFG.data.get("sia_cache_hours", 3) * 3600)
             tab = read_votable(raw)
+            _record_sia_success()
         except Exception as e:
-            print("SIA failed for", coll, e)
-            LAST_SIA[coll] = dict(error=str(e))
+            err_str = str(e)
+            print("SIA failed for", coll, err_str)
+            LAST_SIA[coll] = dict(error=err_str)
+            if any(code in err_str for code in ("502", "503", "504", "Timeout", "timed out", "Connection refused")):
+                _record_sia_failure(err_str)
+                for remaining in cols:
+                    if remaining not in LAST_SIA or not LAST_SIA[remaining].get("error"):
+                        LAST_SIA[remaining] = dict(error=f"Circuit Breaker tripped: archive busy ({err_str})")
+                break
             continue
         col = column_finder(tab)
         LAST_SIA[coll] = dict(columns=list(tab.colnames), rows=len(tab), mapped={k: col(*v) for k, v in SIA_ALIASES.items()})
@@ -747,7 +796,11 @@ def run_job(job: Job):
                     for c, v in LAST_SIA.items()}
             errs = {c: e for c, e in errs.items() if e}
             job.status = "done"
-            job.message = "No SPHEREx images cover this position yet." + (f" (SIA problems: {errs})" if errs else "")
+            is_busy = any("502" in str(e) or "Circuit Breaker" in str(e) or "busy" in str(e).lower() for e in errs.values())
+            if is_busy:
+                job.message = "NASA/IPAC SPHEREx archive is busy (502). Switch to benchmark targets (Barnard's Star, WISE 0855, etc.) for instant analysis."
+            else:
+                job.message = "No SPHEREx images cover this position yet." + (f" (SIA problems: {errs})" if errs else "")
             job.result = empty_result(p)
             return
         out_w, shape = target_wcs(ra, dec, fov)

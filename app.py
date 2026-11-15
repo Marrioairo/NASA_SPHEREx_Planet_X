@@ -7,6 +7,7 @@ import json
 import math
 import os
 import re
+import shutil
 import threading
 import time
 
@@ -189,18 +190,29 @@ def get_benchmark(key):
 
 def _load_cands():
     try:
-        with open(CAND_FILE) as f:
+        with open(CAND_FILE, "r", encoding="utf-8") as f:
             return json.load(f)
     except (FileNotFoundError, ValueError):
+        backup_file = CAND_FILE + ".backup"
+        if os.path.exists(backup_file):
+            try:
+                with open(backup_file, "r", encoding="utf-8") as f:
+                    return json.load(f)
+            except Exception:
+                pass
         return []
 
 
 def _save_cands(c):
     os.makedirs(os.path.dirname(CAND_FILE), exist_ok=True)
     tmp = CAND_FILE + ".tmp"
-    with open(tmp, "w") as f:
+    with open(tmp, "w", encoding="utf-8") as f:
         json.dump(c, f, indent=1)
     os.replace(tmp, CAND_FILE)
+    try:
+        shutil.copyfile(CAND_FILE, CAND_FILE + ".backup")
+    except Exception:
+        pass
 
 
 @app.route("/api/candidates", methods=["GET", "POST"])
@@ -246,9 +258,22 @@ def candidate(cid):
         return jsonify(ok=True)
 
 
+@app.get("/healthz")
+@app.get("/readyz")
 @app.get("/api/health")
 def health():
-    return jsonify(ok=True, collections=sx.CFG.collections)
+    cands = _load_cands()
+    cb = sx.sia_circuit_status() if hasattr(sx, "sia_circuit_status") else {"state": "CLOSED"}
+    bench_count = len([f for f in os.listdir(BENCH_DIR) if f.endswith(".json")]) if os.path.exists(BENCH_DIR) else 5
+    return jsonify(
+        ok=True,
+        status="healthy",
+        team="Krishna X Space",
+        circuit_breaker=cb,
+        benchmarks_available=bench_count,
+        candidates_count=len(cands),
+        collections=sx.CFG.collections
+    )
 
 
 if __name__ == "__main__":
