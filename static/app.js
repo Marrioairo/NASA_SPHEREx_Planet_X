@@ -36,18 +36,7 @@ const API_BASE = (() => {
     if (q.has("api")) { v = q.get("api").trim(); if (v) localStorage.setItem("SPHEREx_API_BASE", v); else localStorage.removeItem("SPHEREx_API_BASE"); }
     else v = localStorage.getItem("SPHEREx_API_BASE") || window._API_BASE_ || "";
   } catch { v = q.get("api") || window._API_BASE_ || ""; }
-  v = v.replace(/\/+$/, "");
-  // Safety guard: if page is on HTTPS, never call unencrypted HTTP API_BASE (avoids Mixed Content browser blocks)
-  if (location.protocol === "https:" && v.startsWith("http://")) {
-    v = "";
-    try { localStorage.removeItem("SPHEREx_API_BASE"); } catch {}
-  }
-  // Safety guard: if API_BASE points to this same host, clear it so browser uses relative paths cleanly
-  if (v && (v === location.origin || v.includes(location.hostname))) {
-    v = "";
-    try { localStorage.removeItem("SPHEREx_API_BASE"); } catch {}
-  }
-  return v;
+  return v.replace(/\/+$/, "");
 })();
 function apiURL(path) { return (path.startsWith("/api/") || path.startsWith("/hips/")) ? API_BASE + path : path; }
 function writeHeaders() {
@@ -236,6 +225,7 @@ async function load() {
   const p = new URLSearchParams({ ra: ra.toFixed(6), dec: dec.toFixed(6), fov: $("#fov").value, group: $("#group").value,
     bin_days: $("#bindays").value, per_visit: $("#detail").value,
     det: $("#dl-dets").checked ? ([...S.dets].sort().join(",") || "1,2,3,4,5,6") : "1,2,3,4,5,6" });
+  if ($("#source").value === "cube") p.set("source", "cube");
   if ($("#date-dl").checked) {
     const [a, b] = dateWindow();
     if (Number.isFinite(a)) p.set("tmin", a.toFixed(4));
@@ -266,6 +256,11 @@ async function load() {
     w.slice(0, 25).forEach((m) => log("warn", m));
     if (w.length > 25) log("warn", `…and ${w.length - 25} more warnings`);
     ingest(full.result);
+    if (full.result.mode === "deep_cube") {
+      const c = full.result.cube || {};
+      log("info", t("cubeLoaded", { src: c.source || "", tile: c.tile ?? "", mb: c.mbytes ?? "" }));
+      if ($("#source").value !== "cube") log("warn", t("cubeFallback"));
+    }
     if (!full.result.frames.length) {
       $("#empty").hidden = false;
       log("warn", full.message);
@@ -282,7 +277,7 @@ function ingest(res, partial = false) {
   const posKey = `${res.grid.ra},${res.grid.dec},${res.grid.nx}`, newPos = posKey !== S.posKey;
   S.posKey = posKey;
   S.result = res;
-  if (newPos) S.cats = {};
+  if (newPos) { S.cats = {}; S.jwst = null; S.jwstSel = null; renderJwst(); }
   const byEp = new Map();
   for (const f of res.frames) {
     if (!byEp.has(f.epoch)) byEp.set(f.epoch, { epoch: f.epoch, dets: {}, t: [], n: 0, tmin: Infinity, tmax: -Infinity });
@@ -536,7 +531,7 @@ function render() {
   for (const v of S.views) renderView(v);
   const f = S.frames[S.idx], ep = f.ep, dets = Object.keys(ep.dets).filter((d) => S.dets.has(+d));
   const wl = dets.map((d) => ep.dets[d].wl).flat().filter(Number.isFinite);
-  const date = `${mjdToDate(ep.t_mjd)}  (${mjdToYear(ep.t_mjd).toFixed(2)})`;
+  const date = S.result && S.result.mode === "deep_cube" ? t("cubeHud") : `${mjdToDate(ep.t_mjd)}  (${mjdToYear(ep.t_mjd).toFixed(2)})`;
   const sel = S.fine.on ? ep.chans.filter((c) => inFine(c)) : null;
   $("#hud-frame").textContent = `${S.idx + 1}/${S.frames.length}  ${date}\n` + (sel
     ? t("hudFine", { lo: S.fine.lo.toFixed(2), hi: S.fine.hi.toFixed(2), c: sel.length, n: sel.reduce((a, c) => a + c.n, 0) })
@@ -638,6 +633,7 @@ function drawOverlays(ctx, f, sc, kind = "mono") {
   if ($("#ov-allwise").checked) drawCat("allwise", "#ffcc4dcc", "sq", false);
   if ($("#ov-catwise").checked) drawCat("catwise", "#b48cffcc", "dia", false);
   if ($("#ov-gaia").checked) drawCat("gaia", "#4fd18bcc", "circle", true);
+  if ($("#ov-jwst").checked) drawJwst(ctx, toC, lw, sc);
   }
   if ($("#ov-scale").checked) {
     const arcmin = g.nx * g.pixscale_arcsec / 60 > 6 ? 2 : 1, len = (arcmin * 60) / g.pixscale_arcsec * sc;
@@ -646,7 +642,7 @@ function drawOverlays(ctx, f, sc, kind = "mono") {
     ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x0 + len, y0); ctx.stroke();
     ctx.fillStyle = "#fff"; ctx.font = `${12 * (window.devicePixelRatio || 1)}px Inter`; ctx.fillText(`${arcmin}′`, x0 + len + 6, y0 + 4);
   }
-  // 🔍 auto-detected movers: arrow first → last visit, circle at the predicted position in this frame
+  // auto-detected movers: arrow first → last visit, circle at the predicted position in this frame
   for (const m of S.movers || []) {
     const [x1, y1] = toC(m.ra1, m.dec1), [x2, y2] = toC(m.ra2, m.dec2), sel = S.moverSel === m.n;
     const yr = mjdToYear(f.ep.t_mjd), fr = Math.max(0, Math.min(1, (yr - m.t1) / (m.t2 - m.t1 || 1)));
@@ -659,14 +655,14 @@ function drawOverlays(ctx, f, sc, kind = "mono") {
     ctx.beginPath(); ctx.arc(px, py, (sel ? 2.6 : 2.0) * sc, 0, 2 * Math.PI); ctx.stroke();
     ctx.font = `bold ${Math.max(12, sc * 1.7)}px Inter`; ctx.fillText(String(m.n), px + 2.4 * sc, py - 2.2 * sc);
   }
-  // 🎯 probed star
+  // probed star
   if (S.probe) {
     const [px, py] = toC(S.probe.ra, S.probe.dec), r = 2.6 * sc;
     ctx.strokeStyle = "#22d3ee"; ctx.lineWidth = Math.max(1.5, sc / 4);
     ctx.beginPath(); ctx.moveTo(px, py - r); ctx.lineTo(px + r, py); ctx.lineTo(px, py + r); ctx.lineTo(px - r, py); ctx.closePath(); ctx.stroke();
-    ctx.fillStyle = "#22d3ee"; ctx.font = `${Math.max(11, sc * 1.5)}px Inter`; ctx.fillText(S.probe.loading ? "…" : "🎯", px + r + 3, py - r);
+    ctx.fillStyle = "#22d3ee"; ctx.font = `${Math.max(11, sc * 1.5)}px Inter`; ctx.fillText(S.probe.loading ? "…" : "", px + r + 3, py - r);
   }
-  // 📏 measurement points
+  // measurement points
   const pts = S.measure.pts;
   if (pts.length) {
     ctx.strokeStyle = "#ff8a3d"; ctx.fillStyle = "#ff8a3d"; ctx.lineWidth = Math.max(1.5, sc / 4);
@@ -680,8 +676,8 @@ function drawOverlays(ctx, f, sc, kind = "mono") {
 }
 
 // ------------------------------------------------------------------ playback
-function play() { if (S.frames.length < 2) return; S.playing = true; $("#play").textContent = "⏸"; tick(); }
-function stop() { S.playing = false; $("#play").textContent = "▶"; clearTimeout(S.timer); }
+function play() { if (S.frames.length < 2) return; S.playing = true; $("#play").innerHTML = '<svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><rect x="3.5" y="2.5" width="3" height="11"/><rect x="9.5" y="2.5" width="3" height="11"/></svg>'; tick(); }
+function stop() { S.playing = false; $("#play").innerHTML = '<svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5v11l9.5-5.5z"/></svg>'; clearTimeout(S.timer); }
 function tick() { if (!S.playing) return; step(1); S.timer = setTimeout(tick, 1000 / +$("#speed").value); }
 function step(d) { if (!S.frames.length) return; S.idx = (S.idx + d + S.frames.length) % S.frames.length; render(); }
 
@@ -700,6 +696,76 @@ async function refreshCatalogs() {
       })
       .catch((e) => { S.cats[name] = null; log("error", `${name} catalogue unavailable: ${e.message}`); });
   }
+  if ($("#ov-jwst").checked && !S.jwst) loadJwst();
+}
+
+
+// ------------------------------------------------------------------ JWST footprints (CADC archive)
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const JWST_COL = { NIRCAM: "#38bdf8", NIRISS: "#a78bfa", NIRSPEC: "#f472b6", MIRI: "#f87171", FGS: "#cbd5e1" };
+const jwstCol = (inst) => JWST_COL[inst] || "#e2e8f0";
+function drawJwst(ctx, toC, lw, sc) {
+  const J = S.jwst; if (!J || !J.rows) return;
+  J.rows.forEach((r, k) => {
+    const sel = S.jwstSel === k, col = jwstCol(r.instrument);
+    for (const poly of r.polys) {
+      ctx.beginPath();
+      poly.forEach(([ra, dec], i) => { const [x, y] = toC(ra, dec); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
+      ctx.closePath();
+      ctx.globalAlpha = sel ? 0.22 : 0.06; ctx.fillStyle = col; ctx.fill();
+      ctx.globalAlpha = sel ? 1 : 0.75; ctx.strokeStyle = col; ctx.lineWidth = sel ? lw * 2.5 : lw; ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+    if (sel) { // label just above the footprint's top edge, kept inside the canvas
+      const pts = r.polys[0].map(([ra, dec]) => toC(ra, dec)), top = pts.reduce((m, p) => (p[1] < m[1] ? p : m));
+      const x = Math.min(...pts.map((p) => p[0])), y = top[1] - 6;
+      ctx.fillStyle = col; ctx.font = `bold ${Math.max(12, sc * 1.5)}px Inter`;
+      ctx.fillText(`JWST ${r.instrument} ${r.filter || ""}`, Math.max(4, Math.min(x, ctx.canvas.width - 170)), Math.max(16, Math.min(y, ctx.canvas.height - 8)));
+    }
+  });
+}
+function loadJwst(force = false) {
+  if (!S.result) { $("#jwst-status").textContent = t("jwNeed"); return; }
+  if (S.jwst && !force && !S.jwst.error) return;
+  const g = S.result.grid, radius = (g.nx * g.pixscale_arcsec / 3600) * 0.72; // half-diagonal of the field
+  S.jwst = { loading: true }; renderJwst();
+  api(`/api/jwst?ra=${g.ra}&dec=${g.dec}&radius=${radius.toFixed(4)}`)
+    .then((c) => {
+      S.jwst = c; S.jwstSel = null;
+      (c.tried || []).forEach((m) => log("info", `JWST: mirror skipped — ${m}`));
+      log("info", `JWST: ${c.rows.length} image footprints from ${c.source}`);
+      renderJwst(); render(); skyJwstNote(); if (S.aladin) updateAladin();
+    })
+    .catch((e) => { S.jwst = { error: e.message }; log("error", `JWST footprints unavailable: ${e.message}`); renderJwst(); skyJwstNote(); });
+}
+function renderJwst() {
+  const st = $("#jwst-status"), tb = $("#jwst-table tbody"), lg = $("#jwst-legend"); if (!st) return;
+  tb.innerHTML = ""; lg.innerHTML = "";
+  const J = S.jwst;
+  if (!J) { st.textContent = S.result ? "" : t("jwNeed"); return; }
+  if (J.loading) { st.textContent = t("jwLoading"); return; }
+  if (J.error) { st.textContent = t("jwErr", { e: J.error }); return; }
+  st.textContent = J.rows.length ? t("jwFound", { n: J.rows.length, src: J.source }) : t("jwNone", { src: J.source });
+  const counts = {};
+  J.rows.forEach((r) => { counts[r.instrument] = (counts[r.instrument] || 0) + 1; });
+  lg.innerHTML = Object.entries(counts).map(([k, n]) => `<span><i style="background:${jwstCol(k)}"></i>${esc(k)} · ${n}</span>`).join("");
+  J.rows.forEach((r, k) => {
+    const tr = document.createElement("tr");
+    if (S.jwstSel === k) tr.classList.add("sel");
+    const prog = [r.program, r.target].filter(Boolean).join(" · ");
+    const data = r.proprietary ? `<span class="note">${esc(t("jwProp"))}</span>`
+      : r.download ? `<a href="${esc(r.download)}" target="_blank" rel="noopener" title="${esc(t("jwPkgTip"))}">${esc(t("jwPkg"))}</a>` : "";
+    tr.innerHTML = `<td><i class="sw" style="background:${jwstCol(r.instrument)}"></i>${esc(r.instrument)}</td><td>${esc(r.filter || "–")}</td>`
+      + `<td>${r.t_mjd ? mjdToDate(r.t_mjd) : "–"}</td><td title="${esc(r.obs_id)}">${esc(prog || r.obs_id)}</td>`
+      + `<td>${r.exptime ? `${Math.round(r.exptime)} s` : "–"}</td><td>${data}</td>`;
+    tr.addEventListener("click", (e) => {
+      if (e.target.closest("a")) return;
+      S.jwstSel = S.jwstSel === k ? null : k;
+      if (!$("#ov-jwst").checked) $("#ov-jwst").checked = true;
+      renderJwst(); render(); updateURL();
+    });
+    tb.appendChild(tr);
+  });
 }
 
 // ------------------------------------------------------------------ spectrum & light curve
@@ -741,10 +807,10 @@ function drawSpectrum() {
   keys.forEach((k, j) => {
     const sel = ms.filter((m) => (by === "epoch" ? m.epoch : m.detector) === k);
     traces.push({ x: sel.map((m) => m.wavelength_um), y: sel.map((m) => m.fj), error_y: { type: "data", array: sel.map((m) => m.ej), thickness: 1.5, width: 0, color: "#f59e0b" },
-      mode: "markers", type: "scatter", name: by === "epoch" ? `${t("visit")} ${epochDate(k)}` : `D${k}`,
+      mode: "markers", type: "scatter", name: by === "epoch" ? (S.result && S.result.mode === "deep_cube" ? t("cubeShort") : `${t("visit")} ${epochDate(k)}`) : `D${k}`,
       marker: { size: 8, symbol: sel.map((m) => (m.ok ? "circle" : "circle-open")), line: { width: sel.map((m) => (m.ok ? 1 : 2)), color: sel.map((m) => (m.ok ? "#0b0f19" : (by === "epoch" ? `hsl(${(j * 360) / Math.max(1, keys.length)},80%,62%)` : DET_COLORS[k]))) },
         color: by === "epoch" ? `hsl(${(j * 360) / Math.max(1, keys.length)},80%,62%)` : DET_COLORS[k] },
-      text: sel.map((m) => `${m.t_iso}<br>D${m.detector} · ${m.center_flags.join(" ")}${m.ok ? "" : "<br>⚠ saturated / masked pixels in the aperture — unreliable"}`), hovertemplate: "%{x:.3f} µm<br>%{y:.1f} µJy<br>%{text}<extra></extra>" });
+      text: sel.map((m) => `${m.t_iso}<br>D${m.detector} · ${m.center_flags.join(" ")}${m.ok ? "" : "<br>saturated / masked pixels in the aperture — unreliable"}`), hovertemplate: "%{x:.3f} µm<br>%{y:.1f} µJy<br>%{text}<extra></extra>" });
   });
   const good = ms.filter((m) => m.ok), bad = ms.length - good.length;
   if ($("#sp-bin").checked && good.length > 5) {
@@ -756,32 +822,26 @@ function drawSpectrum() {
     if (tg.length > 5) { const b = binnedSpectrum(tg); traces.push({ x: b.map((p) => p.wl), y: b.map((p) => p.f), mode: "lines", name: t("targetRef"), line: { color: "#94a3b8", width: 2, dash: "dash" } }); }
   }
   renderSubject();
-  if (typeof Plotly === "undefined") {
-    $("#spec-plot").innerHTML = `<div class="note" style="padding:2rem;text-align:center">Plotly offline - chart disabled</div>`;
-    return;
-  }
   $("#sp-note").textContent = !ms.length ? "" : bad === ms.length
-    ? `⚠ The target is saturated or masked in all ${ms.length} measurements: fluxes are lower limits / unreliable (hollow markers), no median spectrum. Bright stars saturate SPHEREx; use the images and 📏 Measure, not photometry.`
+    ? `The target is saturated or masked in all ${ms.length} measurements: fluxes are lower limits / unreliable (hollow markers), no median spectrum. Bright stars saturate SPHEREx; use the images and Measure, not photometry.`
     : bad ? `${bad} of ${ms.length} measurements have saturated or masked pixels in the aperture (hollow markers) and are left out of the median and the light curve.` : "";
   const shapes = S.fine.on ? [{ type: "rect", xref: "x", yref: "paper", x0: S.fine.lo, x1: S.fine.hi, y0: 0, y1: 1, fillcolor: "rgba(56,189,248,0.13)", line: { width: 1, color: "rgba(56,189,248,0.6)" } }] : [];
+  if (!window.Plotly) { log("warn", "Plotting library not available: spectrum not drawn."); return; }
   Plotly.react("spec-plot", traces, { ...PLOT_LAYOUT, shapes, xaxis: { ...PLOT_LAYOUT.xaxis, title: { text: t("wavelength") } },
     yaxis: { ...PLOT_LAYOUT.yaxis, title: { text: t("flux") }, type: $("#sp-log").checked ? "log" : "linear" } }, { responsive: true, displaylogo: false });
 }
 function drawLightcurve() {
   if (!S.result) return;
   renderSubject();
-  if (typeof Plotly === "undefined") {
-    $("#lc-plot").innerHTML = `<div class="note" style="padding:2rem;text-align:center">Plotly offline - chart disabled</div>`;
-    return;
-  }
   const all = measurements(), ms = all.filter((m) => m.ok), norm = $("#lc-norm").checked, bins = binnedSpectrum(ms), traces = [];
-  $("#lc-note").textContent = all.length && !ms.length ? "⚠ No reliable photometry: the target is saturated or masked in every exposure." : (all.length - ms.length ? `${all.length - ms.length} saturated / masked measurements left out.` : "");
+  $("#lc-note").textContent = all.length && !ms.length ? "No reliable photometry: the target is saturated or masked in every exposure." : (all.length - ms.length ? `${all.length - ms.length} saturated / masked measurements left out.` : "");
   for (const d of [1, 2, 3, 4, 5, 6]) {
     const sel = ms.filter((m) => m.detector === d); if (!sel.length) continue;
     const y = sel.map((m) => (norm ? m.fj / interp(bins, m.wavelength_um) : m.fj));
     traces.push({ x: sel.map((m) => m.t_iso), y, mode: "markers", type: "scatter", name: `D${d} ${DET_RANGE[d]} µm`, marker: { size: 8, line: { width: 1, color: "#0b0f19" }, color: DET_COLORS[d] },
       text: sel.map((m) => `${m.wavelength_um.toFixed(3)} µm`), hovertemplate: "%{x}<br>%{y:.3f}<br>%{text}<extra></extra>" });
   }
+  if (!window.Plotly) { log("warn", "Plotting library not available: light curve not drawn."); return; }
   Plotly.react("lc-plot", traces, { ...PLOT_LAYOUT, xaxis: { ...PLOT_LAYOUT.xaxis, title: { text: t("date") }, type: "date" },
     yaxis: { ...PLOT_LAYOUT.yaxis, title: { text: norm ? t("fluxNorm") : t("flux") } } }, { responsive: true, displaylogo: false });
 }
@@ -792,14 +852,50 @@ function fillTable() {
   const nflag = S.result.exposures.filter((e) => e.center_flags.some((f) => HARD_FLAGS.has(f))).length;
   $("#ex-summary").textContent = `${S.result.exposures.length} exposures · ${nflag} with problem flags at the target`;
   $("#ex-table tbody").innerHTML = rows.map((e) => `<tr><td>${e.t_iso.replace("T", " ")}</td><td><span style="color:${DET_COLORS[e.detector]}">D${e.detector}</span></td>
-    <td>${Number.isFinite(e.wavelength_um) ? e.wavelength_um.toFixed(3) : "–"}</td><td title="${e.phot_ok === false ? "saturated or masked pixels in the aperture — unreliable" : ""}">${Number.isFinite(e.flux) ? toMicroJy(e.flux).toFixed(1) + (e.phot_ok === false ? " ⚠" : "") : "–"}</td>
+    <td>${Number.isFinite(e.wavelength_um) ? e.wavelength_um.toFixed(3) : "–"}</td><td title="${e.phot_ok === false ? "saturated or masked pixels in the aperture — unreliable" : ""}">${Number.isFinite(e.flux) ? toMicroJy(e.flux).toFixed(1) + (e.phot_ok === false ? " " : "") : "–"}</td>
     <td>${e.center_flags.map((f) => `<span class="flag ${HARD_FLAGS.has(f) ? "" : "soft"}">${f}</span>`).join("") || "–"}</td>
     <td><a href="${e.url}" target="_blank" rel="noopener" title="${e.obs_id} (${e.collection})">cutout</a></td></tr>`).join("");
 }
 
 // ------------------------------------------------------------------ sky context (Aladin Lite)
 // "irsa:CDS/AllWISE/W2" → served through this app's /hips proxy; anything else is a CDS HiPS ID
-function hipsURL(v) { return v.startsWith("irsa:") ? `${API_BASE || location.origin}/hips/irsa/${v.slice(5)}` : v; }
+function hipsURL(v) {
+  const m = /^(irsa|esa):(.*)$/.exec(v); // served through our own server (cached, with mirrors)
+  return m ? `${API_BASE || location.origin}/hips/${m[1]}/${m[2]}` : v;
+}
+// JWST all-mission maps made by ESA from every public JWST image (updated daily; CDS copy as backup)
+const JWST_HIPS = { NIRCam: "esa:JWST/NIRCam_Imaging", MIRI: "esa:JWST/MIRI_Imaging", NIRISS: "esa:JWST/NIRISS_Imaging" };
+function applyJwstHips() {
+  if (!S.aladin) return;
+  S.jwHips = S.jwHips || {};
+  const op = +$("#sky-jw-op").value;
+  for (const box of $$(".sky-jw")) {
+    const inst = box.value, layer = `jwst-${inst}`;
+    try {
+      if (box.checked) {
+        if (!S.jwHips[inst]) {
+          S.jwHips[inst] = A.imageHiPS(hipsURL(JWST_HIPS[inst]), { name: `JWST ${inst} (ESA)` });
+          S.aladin.setOverlayImageLayer(S.jwHips[inst], layer);
+          log("info", `Sky context: JWST ${inst} images on top (ESA all-mission map).`);
+        }
+        S.jwHips[inst].setOpacity(op);
+      } else if (S.jwHips[inst]) {
+        S.aladin.removeImageLayer(layer); delete S.jwHips[inst];
+      }
+    } catch (e) { log("warn", `Sky context: JWST ${inst} layer failed — ${e.message || e}`); }
+  }
+  skyJwstNote();
+}
+function skyJwstNote() {
+  const el = $("#sky-jw-note"); if (!el) return;
+  const J = S.jwst;
+  if (!S.result) { el.textContent = ""; return; }
+  if (!J || J.loading) { el.textContent = t("skyJwWait"); return; }
+  if (J.error) { el.textContent = t("jwErr", { e: J.error }); return; }
+  if (!J.rows.length) { el.textContent = t("skyJwNone"); return; }
+  const by = {}; J.rows.forEach((r) => { by[r.instrument] = (by[r.instrument] || 0) + 1; });
+  el.textContent = t("skyJwSome", { n: J.rows.length, list: Object.entries(by).map(([k, n]) => `${k} ${n}`).join(", ") });
+}
 function initAladin() {
   if (S.aladin || S.aladinFailed) return;
   if (typeof A === "undefined") {
@@ -816,6 +912,8 @@ function initAladin() {
       cooFrame: "ICRS", showReticle: true, showCooGridControl: true, showLayersControl: true, showFullscreenControl: true,
     });
     log("info", `Sky context ready (${$("#hips").selectedOptions[0].text}).`);
+    applyJwstHips();
+    if ($("#sky-jw-fp").checked && S.result && !S.jwst) loadJwst();
     updateAladin();
   }).catch((e) => { S.aladinFailed = true; log("error", `Sky context failed to start: ${e && e.message || e}`); });
 }
@@ -828,15 +926,25 @@ async function updateAladin() {
     const ov = A.graphicOverlay({ color: "#5cc8ff", lineWidth: 2, name: "SPHEREx field" }); S.aladin.addOverlay(ov);
     const h = fovDeg / 2, c = Math.cos(g.dec * D2R);
     ov.add(A.polygon([[g.ra - h / c, g.dec - h], [g.ra + h / c, g.dec - h], [g.ra + h / c, g.dec + h], [g.ra - h / c, g.dec + h]]));
-    // Gaia from our own server (it already falls back across mirrors), not straight from VizieR
-    if (!S.cats.gaia || S.cats.gaia.loading) {
-      S.cats.gaia = await api(`/api/catalog/gaia?ra=${g.ra}&dec=${g.dec}&radius=${(fovDeg * 0.75).toFixed(4)}`);
-      log("info", `gaia: ${S.cats.gaia.rows.length} sources from ${S.cats.gaia.source}`);
+    if ($("#sky-jw-fp").checked && S.jwst && S.jwst.rows && S.jwst.rows.length) {
+      const byInst = {};
+      for (const r of S.jwst.rows) (byInst[r.instrument] = byInst[r.instrument] || []).push(r);
+      for (const [inst, rows] of Object.entries(byInst)) {
+        const o = A.graphicOverlay({ color: jwstCol(inst), lineWidth: 1.5, name: `JWST ${inst}` }); S.aladin.addOverlay(o);
+        for (const r of rows) for (const p of r.polys) o.add(A.polygon(p));
+      }
     }
-    const cat = A.catalog({ name: "Gaia DR3", color: "#4fd18b", sourceSize: 10, onClick: "showTable" });
-    cat.addSources(S.cats.gaia.rows.filter((r) => r.ra != null).map((r) => A.source(r.ra, r.dec,
-      { Gaia_DR3: r.id, G_mag: r.mag, pmRA_mas_yr: r.pmra, pmDE_mas_yr: r.pmdec, parallax_mas: r.plx })));
-    S.aladin.addCatalog(cat);
+    // Gaia from our own server (it already falls back across mirrors); its failure must not hide the rest
+    try {
+      if (!S.cats.gaia || S.cats.gaia.loading) {
+        S.cats.gaia = await api(`/api/catalog/gaia?ra=${g.ra}&dec=${g.dec}&radius=${(fovDeg * 0.75).toFixed(4)}`);
+        log("info", `gaia: ${S.cats.gaia.rows.length} sources from ${S.cats.gaia.source}`);
+      }
+      const cat = A.catalog({ name: "Gaia DR3", color: "#4fd18b", sourceSize: 10, onClick: "showTable" });
+      cat.addSources(S.cats.gaia.rows.filter((r) => r.ra != null).map((r) => A.source(r.ra, r.dec,
+        { Gaia_DR3: r.id, G_mag: r.mag, pmRA_mas_yr: r.pmra, pmDE_mas_yr: r.pmdec, parallax_mas: r.plx })));
+      S.aladin.addCatalog(cat);
+    } catch (e) { log("warn", `Sky context: Gaia not shown — ${e.message || e}`); }
   } catch (e) {
     log("warn", `Sky context: ${e.message || e}`);
   }
@@ -845,8 +953,8 @@ async function updateAladin() {
 // ------------------------------------------------------------------ ? guided tour (first visit, bilingual)
 const TOUR = {
   i: 0, lang: (navigator.language || "en").toLowerCase().startsWith("es") ? "es" : "en",
-  ui: { en: { next: "Next", back: "Back", skip: "Skip tour", done: "Try Barnard's Star ▶", of: "of", sw: "Español" },
-        es: { next: "Siguiente", back: "Atrás", skip: "Saltar", done: "Probar la estrella de Barnard ▶", of: "de", sw: "English" } },
+  ui: { en: { next: "Next", back: "Back", skip: "Skip tour", done: "Try Barnard's Star ►", of: "of", sw: "Español" },
+        es: { next: "Siguiente", back: "Atrás", skip: "Saltar", done: "Probar la estrella de Barnard ►", of: "de", sw: "English" } },
   steps: [
     { sel: null,
       en: ["Spot what moves in the infrared sky", "This tool turns NASA's <b>SPHEREx</b> images into a short movie of any patch of sky, so anyone can find stars and brown dwarfs that move or change brightness. Takes 40 seconds."],
@@ -861,8 +969,8 @@ const TOUR = {
       en: ["2 · Watch the sky blink", "Left: a <b>blink plate</b> like the one used to discover Pluto. Right: <b>infrared false colour</b> — cold objects look red. North is up, east is left; each frame is one SPHEREx visit (about 6 months apart)."],
       es: ["2 · Mira el cielo parpadear", "Izquierda: una <b>placa de parpadeo</b>, como la que se usó para descubrir Plutón. Derecha: <b>falso color infrarrojo</b>, los objetos fríos se ven rojos. Norte arriba, este a la izquierda; cada cuadro es una visita de SPHEREx (unos 6 meses entre cada una)."] },
     { sel: ".transport",
-      en: ["3 · Play, measure, share", "Play and set the speed. <b>Measure</b>: click an object in two frames to get its motion in arcsec/yr. <b>🎯 Probe</b>: click any other star to get its own spectrum and light curve. <b>🔍 Find movers</b> searches the field automatically. <b>🎞 Export</b> saves the animation as a GIF or video."],
-      es: ["3 · Reproduce, mide y comparte", "Reproduce y ajusta la velocidad. <b>Measure</b>: haz clic en un objeto en dos cuadros y obtén su movimiento en segundos de arco por año. <b>🎯 Probe</b>: haz clic en cualquier otra estrella y obtén su propio espectro y curva de luz. <b>🔍 Buscar móviles</b> revisa el campo automáticamente. <b>🎞 Export</b> guarda la animación como GIF o video."] },
+      en: ["3 · Play, measure, share", "Play and set the speed. <b>Measure</b>: click an object in two frames to get its motion in arcsec/yr. <b>Probe</b>: click any other star to get its own spectrum and light curve. <b>Find movers</b> searches the field automatically. <b>Export</b> saves the animation as a GIF or video."],
+      es: ["3 · Reproduce, mide y comparte", "Reproduce y ajusta la velocidad. <b>Measure</b>: haz clic en un objeto en dos cuadros y obtén su movimiento en segundos de arco por año. <b>Probe</b>: haz clic en cualquier otra estrella y obtén su propio espectro y curva de luz. <b>Buscar móviles</b> revisa el campo automáticamente. <b>Export</b> guarda la animación como GIF o video."] },
     { sel: "#lg-math", box: "fieldset",
       en: ["4 · Make movers pop out", "Choose <b>Subtract median of all frames</b>: stars that stay still disappear, and anything that moved leaves a white-and-black pair."],
       es: ["4 · Haz que resalte lo que se mueve", "Elige <b>Subtract median of all frames</b>: las estrellas fijas desaparecen y lo que se movió deja una pareja de mancha blanca y negra."] },
@@ -911,7 +1019,7 @@ function tourShow(i) {
   const [title, text] = st[TOUR.lang];
   $("#tour-title").textContent = title; $("#tour-text").innerHTML = text;
   $("#tour-step").textContent = `${TOUR.i + 1} ${L.of} ${TOUR.steps.length}`;
-  $("#tour-lang").textContent = `🌐 ${window.LANGS[LANG.cur]}`; $("#tour-skip").textContent = L.skip;
+  $("#tour-lang").textContent = `${window.LANGS[LANG.cur]}`; $("#tour-skip").textContent = L.skip;
   $("#tour-back").textContent = L.back; $("#tour-back").hidden = TOUR.i === 0;
   $("#tour-next").textContent = last ? L.done : L.next;
   $("#tour-dots").innerHTML = TOUR.steps.map((_, k) => `<i class="${k === TOUR.i ? "on" : ""}"></i>`).join("");
@@ -953,7 +1061,7 @@ function maybeAutoTour() {
   if (!done) setTimeout(tourStart, 600);
 }
 
-// ------------------------------------------------------------------ 🎞 export the animation (GIF / video)
+// ------------------------------------------------------------------ export the animation (GIF / video)
 function exportViews(what) {
   // reuse the on-screen views; build the missing one (e.g. false colour while Display = Mono)
   const have = (k) => (S.views || []).find((v) => v.kind === k);
@@ -1048,7 +1156,7 @@ async function exportAnimation() {
   }
 }
 
-// ------------------------------------------------------------------ 📏 measure motion
+// ------------------------------------------------------------------ measure motion
 function refinePeak(x, y) {
   // Centroid around the click. Saturated / masked core pixels (NaN inside the star) count as the brightest,
   // the search starts at the click (not at the brightest pixel), and the result may move ≤ 1.5 px.
@@ -1093,20 +1201,20 @@ function measureClick(x, y, exact = false) {
   S.measure.result = null;
   const box = $("#hud-measure"); box.hidden = false;
   if (S.measure.pts.length === 1) {
-    box.textContent = `[Measure] Point 1: ${sexa(ra, dec)} on ${mjdToDate(ep.t_mjd)} (frame ${S.idx + 1}), ${how}.\nNow step to another frame (⏭) and click the same object. (Shift+click = no snapping)`;
+    box.textContent = `Point 1: ${sexa(ra, dec)} on ${mjdToDate(ep.t_mjd)} (frame ${S.idx + 1}), ${how}.\nNow step to another frame (Next frame button or → key) and click the same object. (Shift+click = no snapping)`;
   } else {
     const [p1, p2] = [...S.measure.pts].sort((u, w) => u.t - w.t);
     const dmid = ((p1.dec + p2.dec) / 2) * D2R;
     const dra = ((((p2.ra - p1.ra) + 540) % 360) - 180) * Math.cos(dmid) * 3600, ddec = (p2.dec - p1.dec) * 3600;
     const sep = Math.hypot(dra, ddec), dt = (p2.t - p1.t) / 365.25;
     if (Math.abs(dt) < 1 / 365.25) {
-      box.textContent = "[Measure] Both clicks are on the same date — pick two different frames."; S.measure.pts = [S.measure.pts[0]]; render(); return;
+      box.textContent = "Both clicks are on the same date — pick two different frames."; S.measure.pts = [S.measure.pts[0]]; render(); return;
     }
     const pa = ((Math.atan2(dra, ddec) / D2R) + 360) % 360, rate = sep / dt, pix = S.result.grid.pixscale_arcsec;
     S.measure.result = { ra: p2.ra, dec: p2.dec, sep_arcsec: +sep.toFixed(2), dt_yr: +dt.toFixed(3), rate_arcsec_yr: +rate.toFixed(2),
       pmra_mas_yr: Math.round(dra / dt * 1000), pmdec_mas_yr: Math.round(ddec / dt * 1000),
       pa_deg: +pa.toFixed(1), date1: p1.date, date2: p2.date };
-    const warn = sep < 0.5 * pix ? `\n⚠ The shift is below ½ pixel (${(0.5 * pix).toFixed(1)}″): probably no real motion.` : "";
+    const warn = sep < 0.5 * pix ? `\nThe shift is below ½ pixel (${(0.5 * pix).toFixed(1)}″): probably no real motion.` : "";
     box.textContent = t("measured", { sep: sep.toFixed(2), px: (sep / pix).toFixed(2), dt: dt.toFixed(2), rate: rate.toFixed(2), mas: Math.round(rate * 1000), pa: pa.toFixed(0) }) + "\n" +
       `   μα* = ${Math.round(dra / dt * 1000)} mas/yr, μδ = ${Math.round(ddec / dt * 1000)} mas/yr\n` +
       `   ${p1.date} ${sexa(p1.ra, p1.dec)}  →  ${p2.date} ${sexa(p2.ra, p2.dec)}${warn}\n   Point 2 ${how}. Compare with Gaia (overlay, orange = known fast movers) before saving.`;
@@ -1115,7 +1223,7 @@ function measureClick(x, y, exact = false) {
   }
   render();
 }
-// ------------------------------------------------------------------ 🔍 automatic moving-object finder (static/movers.js)
+// ------------------------------------------------------------------ automatic moving-object finder (static/movers.js)
 function moverImages() {
   const g = S.result.grid, epochs = viewEpochs(), gr = viewGroups("mono")[0];
   const imgs = epochs.map((ep) => (typeof gr === "function" ? combineItems(gr(ep)) : combine(ep, gr)) || new Float32Array(g.nx * g.ny).fill(NaN));
@@ -1181,10 +1289,10 @@ function renderMovers() {
   tb.innerHTML = (S.movers || []).map((m) => `<tr data-n="${m.n}" class="${S.moverSel === m.n ? "sel" : ""}">
     <td><b>${m.n}</b></td><td class="mono">${sexa(m.ra2, m.dec2)}</td>
     <td>${m.rate.toFixed(2)}″/yr<br><small>${Math.round(m.rate * 1000)} mas/yr</small></td><td>${m.pa.toFixed(0)}°</td>
-    <td>${m.snr.toFixed(0)}${m.sat ? " ⚠sat" : ""}${m.blended ? " ⚠blend" : ""}<br><small>${m.signif.toFixed(1)}σ</small></td>
+    <td>${m.snr.toFixed(0)}${m.sat ? " (sat)" : ""}${m.blended ? " (blend)" : ""}<br><small>${m.signif.toFixed(1)}σ</small></td>
     <td>${m.mids ? `${m.hits + 2}/${m.mids + 2}` : "2/2"}</td>
     <td><span class="mvtag ${m.gaia.cls}">${t(m.gaia.k)}</span>${m.gaia.mu != null ? `<br><small>Gaia μ ${m.gaia.mu.toFixed(2)}″/yr</small>` : ""}</td>
-    <td class="mvact"><button data-act="show" class="btn-sm" title="Show">View</button><button data-act="probe" class="btn-sm" title="Probe">Probe</button><button data-act="save" title="Save candidate">★</button></td></tr>`).join("");
+    <td class="mvact"><button data-act="show" title="Show">Show</button><button data-act="probe" title="Probe">Probe</button><button data-act="save" title="Save candidate">Save</button></td></tr>`).join("");
   tb.querySelectorAll("tr").forEach((tr) => {
     const m = S.movers.find((x) => x.n === +tr.dataset.n);
     tr.querySelector('[data-act="show"]').addEventListener("click", () => { S.moverSel = m.n; stop(); renderMovers(); render(); });
@@ -1199,7 +1307,7 @@ function renderMovers() {
 }
 function closeMovers() { $("#movers-panel").hidden = true; $("#find-movers").classList.remove("on"); S.movers = []; S.moverSel = null; render(); }
 
-// ------------------------------------------------------------------ 🎯 probe: spectrum + light curve of any star
+// ------------------------------------------------------------------ probe: spectrum + light curve of any star
 function toggleProbe(force) {
   S.probeOn = force ?? !S.probeOn;
   $("#probe").classList.toggle("on", S.probeOn);
@@ -1223,7 +1331,7 @@ async function probeClick(x, y, exact) {
   const yr = mjdToYear(S.frames[S.idx].ep.t_mjd);
   S.probe = { ra, dec, loading: true, gaia: nearestGaia(ra, dec, yr) };
   render(); renderSubject();
-  $("#hud-measure").textContent = `[Probe] Measuring the star at ${sexa(ra, dec)} in every exposure…${S.partial ? " (the movie is still downloading: only the exposures already downloaded will be used)" : ""}`;
+  $("#hud-measure").textContent = `Measuring the star at ${sexa(ra, dec)} in every exposure…${S.partial ? " (the movie is still downloading: only the exposures already downloaded will be used)" : ""}`;
   const t0 = performance.now(), ctl = new AbortController(), to = setTimeout(() => ctl.abort(), 60000);
   try {
     const r = await fetch(apiURL("/api/photometry"), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ params: S.result.params, ra, dec }), signal: ctl.signal });
@@ -1233,7 +1341,7 @@ async function probeClick(x, y, exact) {
     S.probe.data = d; S.probe.loading = false;
     const n = d.exposures.filter((e) => e.flux != null).length;
     const partialNote = d.missing ? ` Used ${d.n - d.missing} of ${d.n} exposures (${d.missing} ${S.partial ? "still downloading — click again when the download finishes" : "could not be downloaded"}).` : "";
-    $("#hud-measure").textContent = `[Probe] Star at ${sexa(ra, dec)}: ${n} measurements in ${((performance.now() - t0) / 1000).toFixed(1)} s — see Spectrum and Light curve.${partialNote} Click another star, or “Back to target”.`;
+    $("#hud-measure").textContent = `Star at ${sexa(ra, dec)}: ${n} measurements in ${((performance.now() - t0) / 1000).toFixed(1)} s — see Spectrum and Light curve.${partialNote} Click another star, or “Back to target”.`;
     log("info", `Probe: spectrum + light curve of the star at ${sexa(ra, dec)} (${n} measurements)`);
     drawSpectrum(); drawLightcurve(); render();
     const active = $$(".tab").find((t) => t.classList.contains("active"));
@@ -1241,7 +1349,7 @@ async function probeClick(x, y, exact) {
   } catch (e) {
     const msg = e.name === "AbortError" ? "the server took more than 60 s — try again in a moment" : e.message;
     S.probe = null; render(); renderSubject();
-    $("#hud-measure").textContent = `[Probe] Could not measure there: ${msg}`;
+    $("#hud-measure").textContent = `Could not measure there: ${msg}`;
     log("error", `Probe failed: ${msg}`);
   } finally { clearTimeout(to); }
 }
@@ -1265,16 +1373,16 @@ function toggleMeasure() {
   else { S.measure.pts = []; $("#hud-measure").hidden = true; render(); }
 }
 
-// ------------------------------------------------------------------ ★ candidates (your own finds)
+// ------------------------------------------------------------------ candidates (your own finds)
 async function loadCandidates() {
   try { S.cands = await api("/api/candidates"); } catch (e) { S.cands = []; }
   renderCandidates();
 }
 function renderCandidates() {
-  $("#cand-presets").innerHTML = S.cands.map((c) => `<button class="cand" data-cand="${c.id}" title="Your candidate (${c.status})">🪐 ${c.id}</button>`).join("");
+  $("#cand-presets").innerHTML = S.cands.map((c) => `<button class="cand" data-cand="${c.id}" title="Your candidate (${c.status})">${c.id}</button>`).join("");
   $$("#cand-presets button").forEach((b) => b.addEventListener("click", () => openCandidate(b.dataset.cand)));
   const list = $("#cand-list");
-  if (!S.cands.length) { list.innerHTML = '<p class="note">No candidates yet. Use Measure on a moving object, then ★ Save candidate.</p>'; return; }
+  if (!S.cands.length) { list.innerHTML = '<p class="note">No candidates yet. Use Measure on a moving object, then Save candidate.</p>'; return; }
   list.innerHTML = S.cands.slice().reverse().map((c) => `<div class="candcard" data-id="${c.id}">
     <h4>${c.id} <span class="st">${c.status}</span></h4>
     <div class="mono">${sexa(c.ra, c.dec)} · ${(+c.ra).toFixed(5)} ${(+c.dec).toFixed(5)}</div>
@@ -1369,10 +1477,13 @@ function stateParams() {
   if ($("#date-to").value) p.set("to", $("#date-to").value);
   if ($("#date-dl").checked) p.set("dl", "1");
   p.set("detail", $("#detail").value);
+  if ($("#source").value === "cube") p.set("src", "cube");
   if (LANG.cur !== "en") p.set("lang", LANG.cur);
   if (S.fine.on) p.set("lam", `${S.fine.lo.toFixed(3)},${S.fine.hi.toFixed(3)}`);
   if ($("#dl-dets").checked) p.set("dldet", "1");
   if (S.epochOff.size) p.set("skip", [...S.epochOff].join(","));
+  const ovs = ["gaia", "allwise", "catwise", "jwst"].filter((c) => $(`#ov-${c}`).checked);
+  if (ovs.length) p.set("overlay", ovs.join(","));
   return p;
 }
 function updateURL() { if (!$("#ra").value) return; history.replaceState(null, "", `${location.pathname}?${stateParams()}`); updateShare(); }
@@ -1382,7 +1493,7 @@ function updateShare() {
   $("#share-url").value = url;
   $("#share-embed").value = `<iframe src="${url}&embed=1" width="640" height="760" style="border:0" title="SPHEREx Time-Domain Viewer"></iframe>`;
 }
-async function copy(text, btn) { try { await navigator.clipboard.writeText(text); const t = btn.textContent; btn.textContent = "Copied ✓"; setTimeout(() => (btn.textContent = t), 1500); } catch { /* ignore */ } }
+async function copy(text, btn) { try { await navigator.clipboard.writeText(text); const t = btn.textContent; btn.textContent = "Copied"; setTimeout(() => (btn.textContent = t), 1500); } catch { /* ignore */ } }
 
 function validInputs() {
   const ra = parseFloat($("#ra").value), dec = parseFloat($("#dec").value);
@@ -1457,10 +1568,17 @@ function wire() {
   $("#speed").addEventListener("input", () => { $("#speed-out").textContent = `${$("#speed").value} fps`; updateURL(); });
   for (const id of ["#mathmode", "#colormode", "#plo", "#phi", "#sumn"]) $(id).addEventListener("input", () => { $("#sumn-wrap").hidden = $("#mathmode").value !== "sum"; recompute(); updateURL(); });
   for (const id of ["#stretch", "#cmap", "#ov-cross", "#ov-flags", "#ov-scale", "#ov-max", "#ov-onrgb"]) $(id).addEventListener("input", () => { render(); updateURL(); });
-  for (const id of ["#ov-gaia", "#ov-allwise", "#ov-catwise"]) $(id).addEventListener("change", () => { refreshCatalogs(); render(); });
+  for (const id of ["#ov-gaia", "#ov-allwise", "#ov-catwise", "#ov-jwst"]) $(id).addEventListener("change", () => { refreshCatalogs(); render(); updateURL(); });
+  $("#jwst-load").addEventListener("click", () => loadJwst(true));
   for (const id of ["#sp-bin", "#sp-log", "#sp-color"]) $(id).addEventListener("input", drawSpectrum);
   $("#lc-norm").addEventListener("input", drawLightcurve);
   $("#ex-flagged").addEventListener("input", fillTable);
+  $$(".sky-jw").forEach((b) => b.addEventListener("change", applyJwstHips));
+  $("#sky-jw-op").addEventListener("input", applyJwstHips);
+  $("#sky-jw-fp").addEventListener("change", () => {
+    if ($("#sky-jw-fp").checked && S.result && !S.jwst) loadJwst();
+    if (S.aladin) updateAladin();
+  });
   $("#hips").addEventListener("change", () => {
     if (!S.aladin) return;
     try { (S.aladin.setBaseImageLayer || S.aladin.setImageSurvey).call(S.aladin, hipsURL($("#hips").value)); log("info", `Sky context survey: ${$("#hips").selectedOptions[0].text}`); }
@@ -1469,7 +1587,8 @@ function wire() {
   $$(".tab").forEach((t) => t.addEventListener("click", () => {
     $$(".tab").forEach((x) => x.classList.toggle("active", x === t));
     $$(".panel").forEach((p) => p.classList.toggle("active", p.id === `tab-${t.dataset.tab}`));
-    if (t.dataset.tab === "sky") initAladin();
+    if (t.dataset.tab === "sky") { initAladin(); if (S.result && !S.jwst && $("#sky-jw-fp").checked && S.aladin) loadJwst(); skyJwstNote(); }
+    if (t.dataset.tab === "jwst") { if (S.result && !S.jwst) loadJwst(); else renderJwst(); }
     if (t.dataset.tab === "log") { LOG.unread = 0; LOG.worst = "info"; renderLog(); }
     window.dispatchEvent(new Event("resize"));
   }));
@@ -1515,6 +1634,7 @@ async function fromURL() {
   set("stretch", "#stretch"); set("cmap", "#cmap"); set("fps", "#speed"); set("from", "#date-from"); set("to", "#date-to");
   $("#date-dl").checked = q.get("dl") === "1";
   if (q.has("detail")) $("#detail").value = q.get("detail");
+  if (q.get("src") === "cube") $("#source").value = "cube";
   if (q.has("lam")) { const [lo, hi] = q.get("lam").split(",").map(Number); if (Number.isFinite(lo) && Number.isFinite(hi)) { setFine(lo, hi); S.fine.on = true; $("#fine-on").checked = true; $("#fine-box").hidden = false; } }
   $("#dl-dets").checked = q.get("dldet") === "1";
   S.skipFromURL = (q.get("skip") || "").split(",").filter((x) => x !== "").map(Number);

@@ -25,7 +25,7 @@ User=$RUN_USER
 WorkingDirectory=$APP_DIR
 Environment=PORT=$PORT
 Environment=SPHEREX_WRITE_TOKEN=${SPHEREX_WRITE_TOKEN:-}
-ExecStart=$APP_DIR/.venv/bin/gunicorn -w 2 --threads 16 --timeout 180 -b 127.0.0.1:$PORT app:app
+ExecStart=$APP_DIR/.venv/bin/gunicorn -w 1 --threads 16 --timeout 300 -b 0.0.0.0:$PORT app:app
 Restart=always
 RestartSec=3
 
@@ -42,7 +42,7 @@ if command -v ufw >/dev/null && ufw status | grep -q "Status: active"; then ufw 
 
 sleep 3
 if curl -fsS "http://127.0.0.1:$PORT/api/health" >/dev/null; then
-  echo "✓ Running. Open http://<VM public IP>:$PORT   (logs: journalctl -u spherex-viewer -f)"
+  echo "OK Running. Open http://<VM public IP>:$PORT   (logs: journalctl -u spherex-viewer -f)"
 else
-  echo "✗ Not answering yet — check: journalctl -u spherex-viewer -n 50"; exit 1
+  echo "ERROR Not answering yet — check: journalctl -u spherex-viewer -n 50"; exit 1
 fi

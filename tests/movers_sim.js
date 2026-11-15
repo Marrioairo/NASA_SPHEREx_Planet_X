@@ -1,6 +1,5 @@
 // Simulated-field test of the moving-object finder:  node tests/movers_sim.js
-import "../static/movers.js";
-const MF = globalThis.MoverFinder;
+const MF = require("../static/movers.js");
 function rng(seed) { let s = seed >>> 0; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); }
 function gauss(r) { let u = 0, v = 0; while (!u) u = r(); v = r(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
 function field(seed, NST = 80) {

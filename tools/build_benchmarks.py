@@ -59,13 +59,13 @@ def main():
         t0 = time.time()
         sx.run_job(job)
         if job.status != "done" or not job.result or not job.result.get("frames"):
-            print(f"   ✗ {job.status}: {job.message}")
+            print(f"   ERROR {job.status}: {job.message}")
             continue
         doc = dict(key=k, label=t["label"], built=time.strftime("%Y-%m-%d %H:%M"), message=job.message, result=job.result)
         path = os.path.join(OUT, f"{k}.json")
         with open(path, "w") as f:
             json.dump(doc, f)
-        print(f"   ✓ {job.message} → {os.path.relpath(path, ROOT)} ({os.path.getsize(path) // 1024} KB, {time.time() - t0:.0f} s)")
+        print(f"   {job.message} → {os.path.relpath(path, ROOT)} ({os.path.getsize(path) // 1024} KB, {time.time() - t0:.0f} s)")
 
 
 if __name__ == "__main__":

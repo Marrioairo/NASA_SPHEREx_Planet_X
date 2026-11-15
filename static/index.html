@@ -3,22 +3,18 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Krishna X Space | SPHEREx Time-Domain Explorer</title>
+<title>SPHEREx Time-Domain Viewer</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
-<script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+<script src="./vendor/plotly.min.js"></script>
 <script type="module">import A from "./vendor/aladin.js"; window.A = A;</script>
 </head>
 <body>
 <header class="top">
   <div class="brand">
     <svg viewBox="0 0 32 32" width="28" height="28" aria-hidden="true"><circle cx="16" cy="16" r="13" fill="none" stroke="currentColor" stroke-width="2"/><ellipse cx="16" cy="16" rx="13" ry="5" fill="none" stroke="currentColor" stroke-width="1.4" transform="rotate(-25 16 16)"/><circle cx="23" cy="10" r="2.4" fill="#ff8a3d"/></svg>
-    <div>
-      <div class="team-badge">KRISHNA X SPACE</div>
-      <h1>SPHEREx Time-Domain Explorer</h1>
-      <p>Infrared Blink Comparator & Planet X Discovery Engine · 102 Spectral Channels · 0.75–5 µm</p>
-    </div>
+    <div><h1>SPHEREx Time-Domain Viewer</h1><p>Blink the infrared sky · 102 bands · 0.75–5 µm</p></div>
     <button type="button" id="tour-btn" class="tour-btn" title="Guided tour / Recorrido guiado">? Tour</button>
     <select id="lang" class="lang-sel" aria-label="Language" data-noi18n></select>
   </div>
@@ -32,6 +28,8 @@
     <label id="bindays-wrap" hidden>N <input id="bindays" type="number" min="0.1" step="0.5" value="1"></label>
     <label title="How many exposures to download per detector array and survey visit. Each visit has ~17 per array (one per spectral channel); a few are enough to blink. Full = richest spectra, slowest.">Detail
       <select id="detail"><option value="1">Quick (1/array/visit)</option><option value="3" selected>Standard (3)</option><option value="6">High (6)</option><option value="0">Full (all)</option></select></label>
+    <label title="Visits: every SPHEREx visit separately from IRSA (blink, motion, light curves). DR1 cube: the DR1 all-sky spectral cube read straight from AWS S3 (IRSA as backup): one deep image and a 102-band spectrum, but no time information. It is also used automatically when IRSA's image search is down.">Data
+      <select id="source"><option value="visits" selected>Visits (IRSA)</option><option value="cube">DR1 cube (S3)</option></select></label>
     <button type="submit" class="primary" id="load-btn">Load</button>
   </form>
 </header>
@@ -73,21 +71,21 @@
     <div class="hud-measure" id="hud-measure" data-noi18n hidden></div>
 
     <div class="transport">
-      <button id="prev" title="Previous frame (←)">◀</button>
-      <button id="play" class="primary" title="Play / pause (space)">▶</button>
-      <button id="next" title="Next frame (→)">▶</button>
+      <button id="prev" title="Previous frame (←)" aria-label="Previous frame"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="3" width="2" height="10"/><path d="M14 3v10L5 8z"/></svg></button>
+      <button id="play" class="primary" title="Play / pause (space)" aria-label="Play"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5v11l9.5-5.5z"/></svg></button>
+      <button id="next" title="Next frame (→)" aria-label="Next frame"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><rect x="12" y="3" width="2" height="10"/><path d="M2 3v10l9-5z"/></svg></button>
       <input id="slider" type="range" min="0" max="0" value="0" aria-label="Frame">
       <label>Speed <input id="speed" type="range" min="1" max="12" value="3"> <output id="speed-out" data-noi18n>3 fps</output></label>
       <button id="measure" title="Measure motion: click the object in one frame, step to another frame, click it again">Measure</button>
       <button id="probe" title="Click any star in the field to get its own spectrum and light curve">Probe</button>
-      <button id="find-movers" title="Automatically find objects that move between visits and check them against Gaia DR3">Find Movers</button>
+      <button id="find-movers" title="Automatically find objects that move between visits and check them against Gaia DR3">Find movers</button>
       <button id="export-btn" title="Save the animation as a GIF or a video">Export</button>
       <label title="Move the click to the star's light centroid (≤ 1.5 px). Shift+click places a point exactly."><input type="checkbox" id="snap" checked> snap</label>
-      <button id="save-cand" title="Save the measured object (or the field centre) as your own unconfirmed candidate PX-###" disabled>Save Candidate</button>
+      <button id="save-cand" title="Save the measured object (or the field centre) as your own unconfirmed candidate PX-###" disabled>Save candidate</button>
     </div>
 
     <div class="movers-panel" id="movers-panel" hidden>
-      <div class="row"><b>Find Movers</b><span class="note" id="mv-status" data-noi18n></span><button type="button" id="mv-close" class="mv-close">✕</button></div>
+      <div class="row"><b>Find movers</b><span class="note" id="mv-status" data-noi18n></span><button type="button" id="mv-close" class="mv-close">×</button></div>
       <div class="tablewrap"><table id="mv-table"><thead><tr><th>#</th><th>RA / Dec</th><th>μ</th><th>PA</th><th>S/N</th><th>Visits</th><th>Gaia DR3</th><th></th></tr></thead><tbody data-noi18n></tbody></table></div>
       <p class="note">Pink = no Gaia DR3 counterpart (worth a look) · green = known Gaia mover · yellow = Gaia motion differs · grey = Gaia says static (likely spurious). Candidates are suggestions: check them with Measure, the flags and several visits.</p>
     </div>
@@ -152,6 +150,7 @@
         <label><input type="checkbox" id="ov-gaia"> Gaia DR3 <small>(moved to frame date)</small></label>
         <label><input type="checkbox" id="ov-catwise"> CatWISE2020</label>
         <label><input type="checkbox" id="ov-allwise"> AllWISE</label>
+        <label title="Areas of this field imaged by the James Webb Space Telescope (CADC archive)"><input type="checkbox" id="ov-jwst"> JWST footprints <small>(CADC)</small></label>
         <label><input type="checkbox" id="ov-flags"> flagged pixels</label>
         <label><input type="checkbox" id="ov-scale" checked> scale bar</label>
         <label title="Crowded fields: only the brightest catalogue sources are drawn; fast movers (orange) are always shown">Brightest <input id="ov-max" type="number" min="0" max="2000" step="10" value="40" style="width:64px"> per catalogue</label>
@@ -166,6 +165,7 @@
       <button class="tab" data-tab="lightcurve">Light curve</button>
       <button class="tab" data-tab="exposures">Exposures &amp; flags</button>
       <button class="tab" data-tab="sky">Sky context</button>
+      <button class="tab" data-tab="jwst">JWST</button>
       <button class="tab" data-tab="candidates">Candidates</button>
       <button class="tab" data-tab="share">Share</button>
       <button class="tab" data-tab="log">Log <span id="log-badge" class="badge" hidden></span></button>
@@ -192,17 +192,32 @@
     </div>
     <div class="panel" id="tab-sky">
       <div class="row"><label>Survey <select id="hips">
-        <option value="CDS/P/allWISE/color" selected>AllWISE colour (CDS)</option>
-        <option value="CDS/P/DSS2/color">DSS2 optical (CDS)</option>
-        <option value="CDS/P/PanSTARRS/DR1/color-z-zg-g">Pan-STARRS DR1 (CDS)</option>
         <option value="irsa:CDS/AllWISE/RGB-W4-W2-W1">AllWISE colour (IRSA)</option>
         <option value="irsa:CDS/AllWISE/W2">AllWISE W2 4.6 µm (IRSA)</option>
         <option value="irsa:CDS/AllWISE/W1">AllWISE W1 3.4 µm (IRSA)</option>
         <option value="irsa:CDS/2MASS/Color">2MASS colour (IRSA)</option>
         <option value="irsa:CDS/2MASS/J">2MASS J 1.2 µm (IRSA)</option>
+        <option value="CDS/P/allWISE/color">AllWISE colour (CDS)</option>
+        <option value="CDS/P/DSS2/color">DSS2 optical (CDS)</option>
+        <option value="CDS/P/PanSTARRS/DR1/color-z-zg-g">Pan-STARRS DR1 (CDS)</option>
       </select></label></div>
+      <div class="row sky-jwst"><b>JWST images on top</b>
+        <label><input type="checkbox" class="sky-jw" value="NIRCam"> NIRCam <small>0.6–5 µm</small></label>
+        <label><input type="checkbox" class="sky-jw" value="MIRI"> MIRI <small>5.6–25.5 µm</small></label>
+        <label><input type="checkbox" class="sky-jw" value="NIRISS"> NIRISS <small>0.8–5 µm</small></label>
+        <label>Opacity <input type="range" id="sky-jw-op" min="0.1" max="1" step="0.05" value="0.9"></label>
+        <label><input type="checkbox" id="sky-jw-fp" checked> JWST footprints</label>
+      </div>
+      <p class="note" id="sky-jw-note" data-noi18n></p>
       <div id="aladin"></div>
       <p class="note" id="aladin-note">Interactive sky map (Aladin Lite) of the same field in other surveys. Blue box = your field of view, green circles = Gaia DR3 stars (click one for its data). Drag to pan, scroll to zoom. If the map stays black, pick another survey: the "(IRSA)" ones come from NASA/IPAC, the "(CDS)" ones from Strasbourg.</p>
+    </div>
+    <div class="panel" id="tab-jwst">
+      <p class="note">James Webb Space Telescope images that overlap this field, from the Canadian Astronomy Data Centre (CADC), with MAST as backup. Turn on JWST footprints in Overlays to draw them on the SPHEREx images. Click a row to highlight it.</p>
+      <div class="row"><button type="button" id="jwst-load">Search JWST observations</button><span class="note" id="jwst-status" data-noi18n></span></div>
+      <div class="jwst-legend" id="jwst-legend" data-noi18n></div>
+      <div class="tablewrap"><table id="jwst-table"><thead><tr><th>Instrument</th><th>Filter</th><th>Date</th><th>Program / target</th><th>Exposure</th><th>Data</th></tr></thead><tbody data-noi18n></tbody></table></div>
+      <p class="note">JWST sees far deeper and sharper (0.03–0.1″ pixels) than SPHEREx (6.2″), but only small patches of sky. A JWST image of the same spot can confirm a SPHEREx candidate or tell you what a faint source is.</p>
     </div>
     <div class="panel" id="tab-share">
       <p>Every view is a link. Copy it, or embed the viewer in another site:</p>
@@ -217,7 +232,7 @@
       <p class="note" id="data-info" data-noi18n></p>
     </div>
     <div class="panel" id="tab-candidates">
-      <p class="note" data-i18n-html="candnote">Objects <b>you</b> flagged with Measure → Save Candidate. They are unconfirmed until checked: make sure the object is in several visits and arrays, is not a Gaia/WISE star with known proper motion, and has no FLAGS (ghost, streak, persistence…) at its position. Saved on the server in <span class="mono">data/candidates.json</span>.</p>
+      <p class="note" data-i18n-html="candnote">Objects <b>you</b> flagged with Measure → Save candidate. They are unconfirmed until checked: make sure the object is in several visits and arrays, is not a Gaia/WISE star with known proper motion, and has no FLAGS (ghost, streak, persistence…) at its position. Saved on the server in <span class="mono">data/candidates.json</span>.</p>
       <div class="row"><button id="cand-csv">Export CSV</button><button id="cand-json">Export JSON</button></div>
       <div id="cand-list" data-noi18n class="cands"></div>
     </div>

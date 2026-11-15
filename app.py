@@ -7,7 +7,6 @@ import json
 import math
 import os
 import re
-import shutil
 import threading
 import time
 
@@ -70,6 +69,8 @@ def new_job():
         per_visit = int(_f("per_visit", sx.CFG.data.get("default_per_visit", 3)))
         params = dict(ra=round(ra % 360, 6), dec=round(dec, 6), fov=round(fov, 2), detectors=dets, group=group,
                       bin_days=_f("bin_days", 1.0), tmin=_f("tmin"), tmax=_f("tmax"), per_visit=max(0, per_visit))
+        if request.values.get("source") == "cube":  # DR1 all-sky cube (S3/IRSA): deep image + spectrum, no time series
+            params["source"] = "cube"
     except ValueError as e:
         return jsonify(error=str(e)), 400
     j = sx.submit_job(params)
@@ -133,6 +134,15 @@ def api_catalog(name):
         return jsonify(error=str(e)), 502
 
 
+@app.get("/api/jwst")
+def api_jwst():
+    """JWST observation footprints overlapping the field (CADC, MAST as fallback)."""
+    try:
+        return jsonify(sx.jwst_footprints(_f("ra"), _f("dec"), min(_f("radius", 0.05), 0.5)))
+    except Exception as e:
+        return jsonify(error=str(e)), 502
+
+
 @app.get("/api/collections")
 def api_collections():
     return jsonify(collections=sx.CFG.discover(force=request.args.get("refresh") == "1"))
@@ -145,8 +155,13 @@ def debug_sia():
     return jsonify(collections=sx.CFG.collections, per_collection=sx.LAST_SIA, n_exposures=len(exps), sample=exps[:3])
 
 
-HIPS_ROOTS = {"irsa": "https://irsa.ipac.caltech.edu/data/hips/"}
+HIPS_ROOTS = {
+    "irsa": ["https://irsa.ipac.caltech.edu/data/hips/"],
+    # JWST all-mission HiPS made by ESA (updated daily); CDS keeps a copy under another folder name
+    "esa": ["https://skies.esac.esa.int/", ("https://alasky.cds.unistra.fr/ESAC/ESAVO_P_JWST_", "JWST/")],
+}
 HIPS_TYPES = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".fits": "application/fits", ".webp": "image/webp"}
+HIPS_MAX_AGE = {"esa": 3 * 86400}  # maps that grow every day: refresh tiles after a few days
 
 
 @app.get("/hips/<root>/<path:path>")
@@ -155,13 +170,29 @@ def hips_proxy(root, path):
     direct access from the browser to the archive."""
     if root not in HIPS_ROOTS or ".." in path or not re.fullmatch(r"[A-Za-z0-9_./\-]+", path):
         abort(404)
-    try:
-        data = sx.http_get(HIPS_ROOTS[root] + path, timeout=(8, 30), retries=1, cache=True)
-    except Exception:
-        abort(404)  # missing tiles are normal in HiPS
+    # the description files change when a map is updated: re-check them daily
+    max_age = 86400 if path.endswith(("properties", "Moc.fits")) else HIPS_MAX_AGE.get(root)
+    data = None
+    for base in HIPS_ROOTS[root]:
+        if isinstance(base, tuple):  # mirror with another folder layout: JWST/NIRCam_Imaging/… → ESAVO_P_JWST_NIRCam_Imaging/…
+            prefix, strip = base
+            if not path.startswith(strip):
+                continue
+            url = prefix + path[len(strip):]
+        else:
+            url = base + path
+        try:
+            data = sx.http_get(url, timeout=(8, 30), retries=1, cache=True, max_age=max_age)
+            break
+        except Exception as e:
+            if "404" in str(e):
+                break  # tile simply not there (normal in HiPS): no need to ask the mirror
+            continue  # server down or busy: try the mirror
+    if data is None:
+        abort(404)
     ext = os.path.splitext(path)[1].lower()
     mime = HIPS_TYPES.get(ext, "text/plain; charset=utf-8")
-    return Response(data, mimetype=mime, headers={"Cache-Control": "public, max-age=604800"})
+    return Response(data, mimetype=mime, headers={"Cache-Control": "public, max-age=86400"})
 
 
 BENCH_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "benchmarks")
@@ -190,29 +221,18 @@ def get_benchmark(key):
 
 def _load_cands():
     try:
-        with open(CAND_FILE, "r", encoding="utf-8") as f:
+        with open(CAND_FILE) as f:
             return json.load(f)
     except (FileNotFoundError, ValueError):
-        backup_file = CAND_FILE + ".backup"
-        if os.path.exists(backup_file):
-            try:
-                with open(backup_file, "r", encoding="utf-8") as f:
-                    return json.load(f)
-            except Exception:
-                pass
         return []
 
 
 def _save_cands(c):
     os.makedirs(os.path.dirname(CAND_FILE), exist_ok=True)
     tmp = CAND_FILE + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
+    with open(tmp, "w") as f:
         json.dump(c, f, indent=1)
     os.replace(tmp, CAND_FILE)
-    try:
-        shutil.copyfile(CAND_FILE, CAND_FILE + ".backup")
-    except Exception:
-        pass
 
 
 @app.route("/api/candidates", methods=["GET", "POST"])
@@ -258,22 +278,9 @@ def candidate(cid):
         return jsonify(ok=True)
 
 
-@app.get("/healthz")
-@app.get("/readyz")
 @app.get("/api/health")
 def health():
-    cands = _load_cands()
-    cb = sx.sia_circuit_status() if hasattr(sx, "sia_circuit_status") else {"state": "CLOSED"}
-    bench_count = len([f for f in os.listdir(BENCH_DIR) if f.endswith(".json")]) if os.path.exists(BENCH_DIR) else 5
-    return jsonify(
-        ok=True,
-        status="healthy",
-        team="Krishna X Space",
-        circuit_breaker=cb,
-        benchmarks_available=bench_count,
-        candidates_count=len(cands),
-        collections=sx.CFG.collections
-    )
+    return jsonify(ok=True, collections=sx.CFG.collections)
 
 
 if __name__ == "__main__":

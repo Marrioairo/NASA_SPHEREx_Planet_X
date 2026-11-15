@@ -19,9 +19,11 @@ import io
 import json
 import math
 import os
+import re
 import threading
 import time
 import warnings
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -108,7 +110,8 @@ class DiskCache:
         if os.path.exists(p):
             if max_age is not None and time.time() - os.path.getmtime(p) > max_age:
                 return None
-            os.utime(p)
+            if max_age is None:
+                os.utime(p)
             with open(p, "rb") as f:
                 return f.read()
         return None
@@ -255,72 +258,43 @@ def b64_u8(a):
     return base64.b64encode(np.ascontiguousarray(a, dtype=np.uint8).tobytes()).decode()
 
 
-# ----------------------------------------------------------------------------- SIA & Circuit Breaker
-_SIA_CIRCUIT = {
-    "state": "CLOSED",      # "CLOSED", "OPEN", "HALF-OPEN"
-    "failures": 0,
-    "last_failure": 0.0,
-    "cooldown_sec": 30.0,
-    "last_error": None,
-}
-_CIRCUIT_LOCK = threading.Lock()
-
-
-def sia_circuit_status():
-    with _CIRCUIT_LOCK:
-        if _SIA_CIRCUIT["state"] == "OPEN":
-            if time.time() - _SIA_CIRCUIT["last_failure"] > _SIA_CIRCUIT["cooldown_sec"]:
-                _SIA_CIRCUIT["state"] = "HALF-OPEN"
-        return dict(_SIA_CIRCUIT)
-
-
-def _record_sia_failure(err_msg):
-    with _CIRCUIT_LOCK:
-        _SIA_CIRCUIT["failures"] += 1
-        _SIA_CIRCUIT["last_failure"] = time.time()
-        _SIA_CIRCUIT["state"] = "OPEN"
-        _SIA_CIRCUIT["last_error"] = str(err_msg)[:200]
-
-
-def _record_sia_success():
-    with _CIRCUIT_LOCK:
-        _SIA_CIRCUIT["failures"] = 0
-        _SIA_CIRCUIT["state"] = "CLOSED"
-        _SIA_CIRCUIT["last_error"] = None
-
-
+# ----------------------------------------------------------------------------- SIA
 def sia_query(ra, dec, radius_deg=1.0 / 3600):
-    """Return a list of exposures (dicts) overlapping (ra, dec) in all collections.
-    Protected by high-availability fast-fail Circuit Breaker to prevent thread starvation."""
-    circuit = sia_circuit_status()
-    if circuit["state"] == "OPEN":
-        for coll in CFG.collections:
-            LAST_SIA[coll] = dict(error=f"Circuit Breaker OPEN: NASA/IPAC archive busy ({circuit['last_error']})")
-        return []
-
-    cols = CFG.discover()
+    """Return a list of exposures (dicts) overlapping (ra, dec) in all collections."""
+    cols = list(CFG.discover())
     out, seen = [], set()
-    sia_timeout = CFG.data.get("sia_timeout", (4.0, 8.0))
-    for coll in cols:
+
+    def fetch(coll):
         url = (f"{CFG['sia_url']}?COLLECTION={coll}"
                f"&POS=CIRCLE+{ra:.7f}+{dec:.7f}+{radius_deg:.7f}&RESPONSEFORMAT=VOTABLE")
         try:
-            raw = http_get(url, timeout=sia_timeout, retries=1, cache=True, max_age=CFG.data.get("sia_cache_hours", 3) * 3600)
-            tab = read_votable(raw)
-            _record_sia_success()
+            raw = http_get(url, timeout=(10, CFG.data.get("sia_timeout_s", 45)),
+                           retries=CFG.data.get("sia_retries", 2), cache=True,
+                           max_age=CFG.data.get("sia_cache_hours", 3) * 3600)
+            return read_votable(raw), None
         except Exception as e:
-            err_str = str(e)
-            print("SIA failed for", coll, err_str)
-            LAST_SIA[coll] = dict(error=err_str)
-            if any(code in err_str for code in ("502", "503", "504", "Timeout", "timed out", "Connection refused")):
-                _record_sia_failure(err_str)
-                for remaining in cols:
-                    if remaining not in LAST_SIA or not LAST_SIA[remaining].get("error"):
-                        LAST_SIA[remaining] = dict(error=f"Circuit Breaker tripped: archive busy ({err_str})")
-                break
+            stale = CACHE.get(url)  # IRSA busy: an older answer for the same search is better than nothing
+            if stale is not None:
+                try:
+                    return read_votable(stale), f"{e} — using the last saved search result"
+                except Exception:
+                    pass
+            return None, str(e)
+
+    # all releases at once: one slow or failing release (e.g. a 502 from IRSA) no longer blocks the others
+    with ThreadPoolExecutor(max_workers=max(1, len(cols))) as ex:
+        answers = list(ex.map(fetch, cols))
+    LAST_SIA.clear()
+    for coll, (tab, err) in zip(cols, answers):  # config order = newest release first wins duplicates
+        if tab is None:
+            print("SIA failed for", coll, err)
+            LAST_SIA[coll] = dict(error=err)
             continue
+        if err:
+            print("SIA for", coll, err)
         col = column_finder(tab)
-        LAST_SIA[coll] = dict(columns=list(tab.colnames), rows=len(tab), mapped={k: col(*v) for k, v in SIA_ALIASES.items()})
+        LAST_SIA[coll] = dict(columns=list(tab.colnames), rows=len(tab), mapped={k: col(*v) for k, v in SIA_ALIASES.items()},
+                              **({'note': err} if err else {}))
         c_acc = col(*SIA_ALIASES["access_url"])
         if c_acc is None:
             print("SIA: no access_url-like column in", coll, tab.colnames)
@@ -781,26 +755,117 @@ def download_order(exps):
     return order
 
 
+
+# ----------------------------------------------------------------------------- DR1 all-sky cube (S3 / IRSA)
+def run_cube(job, reason=None):
+    """Build a one-frame result from the DR1 all-sky spectral cube: deep image per detector, the 102
+    channels and a spectrum at the target. No time information (it is a mosaic of all visits)."""
+    import deepcube as dc
+    dc.CACHE = CACHE
+    p = job.params
+    cfgc = CFG.data.get("dr1_cube", {})
+    out_w, shape = target_wcs(p["ra"], p["dec"], p["fov"])
+    job.message = "Reading the SPHEREx DR1 all-sky cube (only the needed piece)…"
+    job.total, job.done = 102, 0
+    cube = dc.cutout_cube(cfgc.get("bases", []), p["ra"], p["dec"], out_w, shape, channel_center,
+                          order=int(cfgc.get("order", 5)), log=lambda m: print(m))
+    planes, wl, bad = cube["planes"], cube["wl"], cube["bad"]
+    job.done = 102
+    job.stats["bytes"] += int(cube["mbytes"] * 1e6)
+    m = re.search(r"hips_(\d{4})(\d{2})(\d{2})", cube["url"])
+    t_rel = Time(f"{m[1]}-{m[2]}-{m[3]}").mjd if m else Time.now().mjd
+    host = cube["url"].split("/")[2]
+    src = "AWS S3 (nasa-irsa-spherex)" if "amazonaws" in host else host
+    ny, nx = shape
+    cx, cy = (nx - 1) / 2.0, (ny - 1) / 2.0
+    badu8 = np.where(bad, 255, 0).astype(np.uint8)
+    dets = [d for d in p.get("detectors", [1, 2, 3, 4, 5, 6])]
+    frames, channels, exposures = [], [], []
+    for k in range(planes.shape[0]):
+        img = planes[k]
+        if not np.any(np.isfinite(img)):
+            continue
+        det, ch = k // N_CHANNELS + 1, k % N_CHANNELS
+        med, sig = robust_stats(img)
+        channels.append(dict(epoch=0, detector=det, channel=ch, global_channel=k, wl_center=float(wl[k]), wl=float(wl[k]),
+                             n_exp=1, t_mjd=t_rel, sigma=sig, median=med, data=b64_f32(img), badfrac=b64_u8(badu8)))
+        var = np.full(img.shape, 0.0, np.float32)
+        flux, ferr, apbad = aperture_phot(img, var, bad, cx, cy, r_ap=3.0, r_in=6.0, r_out=10.0)
+        rng = CFG["detectors"][str(det)]
+        width = float(wl[k]) * ((rng["max_um"] / rng["min_um"]) ** (1.0 / N_CHANNELS) - 1)
+        exposures.append(dict(obs_id=f"DR1 cube tile {cube['tile']} · plane {k + 1}", collection="spherex_dr1 all-sky cube",
+                              t_mjd=t_rel, t_iso=Time(t_rel, format="mjd").isot[:10], detector=det,
+                              wavelength_um=float(wl[k]), bandwidth_um=width, flux=flux, flux_err=ferr, center_flags=[],
+                              ap_bad_frac=round(apbad, 3), phot_ok=bool(apbad == 0 and np.isfinite(flux)), version="DR1 cube",
+                              url=cube["url"], bunit=cube["bunit"], epoch=0))
+    for det in dets:
+        ks = [k for k in range(det * N_CHANNELS - N_CHANNELS, det * N_CHANNELS) if np.any(np.isfinite(planes[k]))]
+        if not ks:
+            continue
+        stack = np.stack([planes[k] - robust_stats(planes[k])[0] for k in ks])
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", RuntimeWarning)
+            img = np.nanmean(stack, axis=0).astype(np.float32)
+        med, sig = robust_stats(img)
+        frames.append(dict(epoch=0, detector=int(det), n_exp=len(ks), t_mjd=t_rel, t_min=t_rel, t_max=t_rel,
+                           t_iso=Time(t_rel, format="mjd").isot[:10],
+                           wl_min=float(min(wl[k] for k in ks)), wl_max=float(max(wl[k] for k in ks)),
+                           sigma=sig, median=med, data=b64_f32(img), badfrac=b64_u8(badu8)))
+    warn = []
+    if reason:
+        warn.append(reason)
+    warn.append(f"Showing the SPHEREx DR1 all-sky cube ({src}, HEALPix tile {cube['tile']}): every visit is combined into one "
+                "deep image, so there is no time information — blinking, motion and light curves need the per-visit images "
+                "from IRSA. The spectrum comes from the cube's 102 channels.")
+    if cube["coverage"] < 0.999:
+        warn.append(f"The field crosses the edge of cube tile {cube['tile']}: {100 * (1 - cube['coverage']):.0f}% of it is blank. "
+                    "Use a smaller FOV or move the centre.")
+    res = dict(params=p, grid=grid_info(out_w, shape), frames=frames, channels=channels, channels_skipped=False,
+               exposures=exposures, warnings=warn, failed=[], collections=["spherex_dr1 all-sky cube"],
+               bunit=cube["bunit"], mode="deep_cube", cube=dict(url=cube["url"], tile=cube["tile"], source=src,
+                                                                mbytes=cube["mbytes"], seconds=cube["seconds"]))
+    job.result = res
+    job.status = "done"
+    job.message = f"DR1 all-sky cube: {len(channels)} channels read ({cube['mbytes']} MB) from {src}."
+    return res
+
+
 def run_job(job: Job):
     try:
         t0 = time.time()
         job.status = "running"
         p = job.params
         ra, dec, fov = p["ra"], p["dec"], p["fov"]
+        if p.get("source") == "cube":
+            run_cube(job)
+            return
         job.message = "Searching SPHEREx archive (SIA)…"
         exps, n_available = job_exposures(p)
         job.total = len(exps)
         job.stats["available"] = n_available
+        if not exps and LAST_SIA and all(v.get("error") for v in LAST_SIA.values()):
+            first = next(iter(LAST_SIA.values()))["error"].split(" (")[0]
+            cfgc = CFG.data.get("dr1_cube", {})
+            cube_err = None
+            if cfgc.get("enabled", True) and cfgc.get("fallback_when_sia_fails", True):
+                try:
+                    run_cube(job, reason=f"IRSA's image search (SIA) is not answering ({first}), so the per-visit images "
+                                         "could not be found. Press Load again later for the time series.")
+                    return
+                except Exception as e:
+                    cube_err = str(e)[:300]
+            job.status = "error"
+            job.message = ("The NASA/IPAC IRSA archive is not answering right now "
+                           f"({first}). This is on IRSA's side: try Load again in a few minutes. "
+                           "The pre-computed challenge targets still work offline."
+                           + (f" The DR1 all-sky cube could not be read either: {cube_err}" if cube_err else ""))
+            return
         if not exps:
             errs = {c: v.get("error") or (f"columns: {v.get('columns')}" if v.get("rows") and not (v.get("mapped") or {}).get("access_url") else None)
                     for c, v in LAST_SIA.items()}
             errs = {c: e for c, e in errs.items() if e}
             job.status = "done"
-            is_busy = any("502" in str(e) or "Circuit Breaker" in str(e) or "busy" in str(e).lower() for e in errs.values())
-            if is_busy:
-                job.message = "NASA/IPAC SPHEREx archive is busy (502). Switch to benchmark targets (Barnard's Star, WISE 0855, etc.) for instant analysis."
-            else:
-                job.message = "No SPHEREx images cover this position yet." + (f" (SIA problems: {errs})" if errs else "")
+            job.message = "No SPHEREx images cover this position yet." + (f" (SIA problems: {errs})" if errs else "")
             job.result = empty_result(p)
             return
         out_w, shape = target_wcs(ra, dec, fov)
@@ -965,7 +1030,8 @@ def assemble(p, exps, results, out_w, shape):
         detail = "; ".join(f"{n} × {k}" for k, n in sorted(kinds.items(), key=lambda kv: -kv[1]))
         warn.append(f"{len(fails)} of {len(exps)} cutouts could not be downloaded ({detail}). "
                     f"The frames use the rest; press Load again later to retry only the missing ones.")
-    warn += [f"SIA {c}: {v['error']}" for c, v in LAST_SIA.items() if v.get("error")]
+    warn += [f"SIA {c}: {v['error']} (images from this release are missing)" for c, v in LAST_SIA.items() if v.get("error")]
+    warn += [f"SIA {c}: {v['note']}" for c, v in LAST_SIA.items() if v.get("note")]
     if ch_skipped:
         warn.append("Field too large to send all 102 spectral channels: the fine-wavelength selector is off. Use a smaller FOV.")
     return dict(params=p, grid=grid_info(out_w, shape), frames=frames, channels=channels, channels_skipped=ch_skipped,
@@ -1080,6 +1146,152 @@ def cone_catalog(name, ra, dec, radius_deg, limit=3000):
 
 
 SIMBAD_TAP = "https://simbad.cds.unistra.fr/simbad/sim-tap/sync"
+
+
+
+# ------------------------------------------------------------------ JWST footprints (CADC, MAST as fallback)
+# JWST observations that overlap the field, as sky polygons. Metadata only: no JWST pixels are downloaded.
+CADC_TAP = "https://ws.cadc-ccda.hia-iha.nrc-cnrc.gc.ca/argus/sync"
+CADC_PKG = "https://ws.cadc-ccda.hia-iha.nrc-cnrc.gc.ca/caom2ops/pkg?ID="
+MAST_CAOM_TAP = "https://mast.stsci.edu/vo-tap/api/v0.1/caom/sync"
+JWST_SOURCES = [
+    dict(name="CADC (Canadian Astronomy Data Centre)", url=CADC_TAP, kind="cadc", queries=[
+        # full query first; a reduced one in case a column name differs between CAOM versions
+        "SELECT TOP {n} o.observationID AS obs_id, o.instrument_name AS instrument, o.target_name AS target, "
+        "o.proposal_id AS program, p.energy_bandpassName AS filter, p.time_bounds_lower AS t_mjd, "
+        "p.time_exposure AS exptime, p.position_bounds AS s_region, p.planeURI AS plane_uri, p.dataRelease AS release "
+        "FROM caom2.Observation AS o JOIN caom2.Plane AS p ON o.obsID = p.obsID "
+        "WHERE o.collection = 'JWST' AND p.calibrationLevel >= 3 AND p.dataProductType = 'image' "
+        "AND INTERSECTS(p.position_bounds, CIRCLE('ICRS', {ra}, {dec}, {r})) = 1",
+        "SELECT TOP {n} o.observationID AS obs_id, o.instrument_name AS instrument, p.energy_bandpassName AS filter, "
+        "p.time_bounds_lower AS t_mjd, p.position_bounds AS s_region, p.planeURI AS plane_uri "
+        "FROM caom2.Observation AS o JOIN caom2.Plane AS p ON o.obsID = p.obsID "
+        "WHERE o.collection = 'JWST' AND p.calibrationLevel >= 3 "
+        "AND INTERSECTS(p.position_bounds, CIRCLE('ICRS', {ra}, {dec}, {r})) = 1",
+    ]),
+    dict(name="MAST (STScI)", url=MAST_CAOM_TAP, kind="obscore", queries=[
+        "SELECT TOP {n} obs_id, instrument_name AS instrument, target_name AS target, t_min AS t_mjd, "
+        "t_exptime AS exptime, em_min, em_max, s_region "
+        "FROM ivoa.obscore WHERE obs_collection = 'JWST' AND calib_level >= 3 AND dataproduct_type = 'image' "
+        "AND INTERSECTS(s_region, CIRCLE('ICRS', {ra}, {dec}, {r})) = 1",
+    ]),
+]
+JWST_INSTRUMENTS = ("NIRCAM", "NIRISS", "NIRSPEC", "MIRI", "FGS")
+
+
+def parse_region(v):
+    """Sky polygons from a CAOM position_bounds (array or 'ra dec ra dec …') or an ObsCore s_region
+    ('POLYGON ICRS …', 'CIRCLE ICRS ra dec r', several shapes). Returns [[[ra, dec], …], …]."""
+    if v is None or (np.ma.is_masked(v) if not isinstance(v, (str, bytes)) else False):
+        return []
+    if isinstance(v, bytes):
+        v = v.decode(errors="ignore")
+    if not isinstance(v, str):  # VOTable double array
+        nums = [float(x) for x in np.ravel(np.ma.filled(np.ma.asarray(v, dtype=float), np.nan))]
+        return _split_polys(nums)
+    polys = []
+    for part in re.split(r"(?i)(?=\b(?:polygon|circle|box|position)\b)", v):
+        kind = (re.match(r"\s*([a-zA-Z]+)", part) or [None, "polygon"])[1].lower()
+        nums = [float(x) for x in re.findall(r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?|nan", part, flags=re.I)]
+        if kind == "circle" and len(nums) >= 3:
+            ra0, dec0, r = nums[:3]
+            c = max(math.cos(math.radians(dec0)), 1e-6)
+            polys.append([[ra0 + r * math.cos(a) / c, dec0 + r * math.sin(a)] for a in np.linspace(0, 2 * math.pi, 24, endpoint=False)])
+        elif kind == "position":
+            continue
+        else:
+            polys += _split_polys(nums)
+    return polys
+
+
+def _split_polys(nums):
+    """Flat ra,dec list → polygons; NaN pairs separate the parts of a multi-polygon."""
+    out, cur = [], []
+    for k in range(0, len(nums) - 1, 2):
+        a, b = nums[k], nums[k + 1]
+        if not (math.isfinite(a) and math.isfinite(b)):
+            if len(cur) >= 3:
+                out.append(cur)
+            cur = []
+            continue
+        cur.append([a % 360.0, b])
+    if len(cur) >= 3:
+        out.append(cur)
+    return out
+
+
+def jwst_footprints(ra, dec, radius_deg, limit=400):
+    radius_deg = max(1e-4, min(radius_deg, 0.5))
+    tried = []
+    for src in JWST_SOURCES:
+        for q in src["queries"]:
+            query = q.format(n=limit, ra=f"{ra:.7f}", dec=f"{dec:.7f}", r=f"{radius_deg:.6f}")
+            url = src["url"] + "?" + requests.compat.urlencode(dict(REQUEST="doQuery", LANG="ADQL", FORMAT="votable", QUERY=query))
+            try:
+                raw = http_get(url, timeout=(8, 60), retries=1, cache=True, max_age=12 * 3600)
+                tab = read_votable(raw)
+            except Exception as e:
+                msg = str(e)
+                if "timed out" in msg.lower() or "max retries" in msg.lower() or "connection" in msg.lower():
+                    msg = "no response (server unreachable or timed out)"
+                tried.append(f"{src['name']}: {msg[:160]}")
+                continue
+            return dict(source=src["name"], tried=tried, radius=radius_deg,
+                        rows=_jwst_rows(tab, src["kind"], limit))
+    raise RuntimeError("JWST footprints unavailable: " + " | ".join(tried))
+
+
+def _jwst_rows(tab, kind, limit):
+    col = column_finder(tab)
+    get = lambda r, name: (None if col(name) is None else r[col(name)])
+
+    def txt(v):
+        if v is None or (not isinstance(v, (str, bytes)) and np.ma.is_masked(v)):
+            return None
+        v = v.decode(errors="ignore") if isinstance(v, bytes) else str(v)
+        return v.strip() or None
+
+    def num(v):
+        try:
+            return None if v is None or np.ma.is_masked(v) else float(v)
+        except Exception:
+            return None
+
+    rows, seen = [], set()
+    now_mjd = Time.now().mjd
+    for r in tab:
+        polys = parse_region(get(r, "s_region"))
+        if not polys:
+            continue
+        obs = txt(get(r, "obs_id")) or "?"
+        filt = txt(get(r, "filter"))
+        if filt is None and kind == "obscore":  # ObsCore has no filter name: show the wavelength range instead
+            lo, hi = num(get(r, "em_min")), num(get(r, "em_max"))
+            filt = f"{lo * 1e6:.2f}–{hi * 1e6:.2f} µm" if lo and hi else None
+        inst = (txt(get(r, "instrument")) or "?").upper()
+        inst = next((k for k in JWST_INSTRUMENTS if k in inst.replace(" ", "")), inst.split("/")[0])
+        key = (obs, filt, tuple(map(tuple, polys[0][:2])))
+        if key in seen:
+            continue
+        seen.add(key)
+        rel = get(r, "release")
+        rel_txt = txt(rel)
+        try:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")  # far-future release dates ("dubious year")
+                proprietary = bool(rel_txt is not None and Time(rel_txt.replace("Z", "")).mjd > now_mjd)
+        except Exception:
+            proprietary = False
+        plane = txt(get(r, "plane_uri"))
+        rows.append(dict(obs_id=obs, instrument=inst, filter=filt, target=txt(get(r, "target")),
+                         program=txt(get(r, "program")), t_mjd=num(get(r, "t_mjd")), exptime=num(get(r, "exptime")),
+                         polys=[[[round(a, 6), round(b, 6)] for a, b in p] for p in polys],
+                         proprietary=proprietary,
+                         download=(CADC_PKG + requests.utils.quote(plane, safe="")) if plane and kind == "cadc" else None))
+        if len(rows) >= limit:
+            break
+    rows.sort(key=lambda d: (d["instrument"], d["filter"] or "", -(d["t_mjd"] or 0)))
+    return rows
 
 
 def resolve(q):

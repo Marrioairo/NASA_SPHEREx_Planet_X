@@ -74,7 +74,109 @@ def cutout(obs_id, ra, dec, size):
     b = io.BytesIO(); hl.writeto(b); return b.getvalue()
 
 
+def fake_jwst(url):
+    """CADC (CAOM) or MAST (ObsCore) answer with a few JWST footprints around the queried position."""
+    import io, re as _re
+    from astropy.table import Table
+    from astropy.io.votable import from_table, writeto
+    q = up.parse_qs(up.urlparse(url).query)["QUERY"][0]
+    ra, dec = map(float, _re.search(r"CIRCLE\('ICRS', ([-\d.]+), ([-\d.]+)", q).groups())
+    c = np.cos(np.radians(dec))
+    box = lambda x0, y0, w: f"{ra + x0 / c} {dec + y0} {ra + (x0 + w) / c} {dec + y0} {ra + (x0 + w) / c} {dec + y0 + w} {ra + x0 / c} {dec + y0 + w}"
+    if "argus" in url:
+        if os.environ.get("FAKE_CADC_DOWN"):
+            raise RuntimeError("503 Service Unavailable")
+        t = Table(dict(obs_id=["jw01234-o001_t001_nircam_clear-f200w"] * 2 + ["jw01234-o002_t001_miri_f770w", "jw05678-o001_t001_nirspec_clear"],
+                       instrument=["NIRCAM/IMAGE", "NIRCAM/IMAGE", "MIRI/IMAGE", "NIRSPEC/IMAGE"], target=["FIELD-A"] * 3 + ["FIELD-B"],
+                       program=["1234"] * 3 + ["5678"], filter=["F200W", "F200W", "F770W", "CLEAR"],
+                       t_mjd=[60300.2, 60300.2, 60310.7, 61200.1], exptime=[1288.4, 1288.4, 555.0, 3000.0],
+                       s_region=[f"polygon {box(-0.02, -0.01, 0.017)}", f"polygon {box(0.0, -0.01, 0.017)}", f"polygon {box(-0.005, 0.004, 0.012)}", f"polygon {box(0.01, 0.01, 0.006)}"],
+                       plane_uri=["caom:JWST/jw01234-o001/f200w-a", "caom:JWST/jw01234-o001/f200w-b", "caom:JWST/jw01234-o002/f770w", "caom:JWST/jw05678/x"],
+                       release=["2024-01-01T00:00:00"] * 3 + ["2099-01-01T00:00:00"]))
+    else:
+        t = Table(dict(obs_id=["jw01234-o001_t001_nircam_clear-f200w"], instrument=["NIRCAM/IMAGE"], target=["FIELD-A"],
+                       t_mjd=[60300.2], exptime=[1288.4], em_min=[1.75e-6], em_max=[2.23e-6], s_region=[f"POLYGON ICRS {box(-0.02, -0.01, 0.017)}"]))
+    b = io.BytesIO(); writeto(from_table(t), b)
+    return b.getvalue()
+
+
+def fake_hips(url):
+    """A tiny fake HiPS server: a properties file and the same tile everywhere (blue-grey for the
+    background survey, translucent orange squares for JWST)."""
+    import io
+    from PIL import Image, ImageDraw
+    if url.endswith("properties"):
+        name = url.rstrip("/").split("/")[-2]
+        return (f"creator_did = ivo://fake/{name}\nobs_title = {name}\n".encode() + b"dataproduct_type = image\nhips_version = 1.4\n"
+                b"hips_frame = equatorial\nhips_order = 12\nhips_order_min = 0\nhips_tile_width = 512\n"
+                b"hips_tile_format = png\n")
+    if not url.endswith((".png", ".jpg")):
+        raise RuntimeError("404 Client Error: Not Found")
+    jw = "skies.esac" in url or "ESAVO" in url
+    im = Image.new("RGBA", (512, 512), (0, 0, 0, 0) if jw else (40, 60, 90, 255))
+    d = ImageDraw.Draw(im)
+    if jw:
+        for k in range(0, 512, 128):
+            d.rectangle([k + 20, k + 20, k + 90, k + 90], fill=(255, 140, 40, 230))
+    else:
+        d.ellipse([200, 200, 312, 312], fill=(200, 220, 255, 255))
+    b = io.BytesIO(); im.save(b, "PNG"); return b.getvalue()
+
+
+_CUBE = {}
+
+
+def fake_cube_blob(spec_fastest=False, n=256):
+    """A DR1-like all-sky cube tile (IMAGE n×n×102, NHITS, FLAGS, SPECTRAL_CHANNELS) with a star at the
+    test position whose spectrum rises with wavelength."""
+    key = (spec_fastest, n)
+    if key in _CUBE:
+        return _CUBE[key]
+    import io
+    from astropy.io import fits
+    from astropy.wcs import WCS
+    P = 102
+    def wcs3(order):
+        w = WCS(naxis=3)
+        ax = {"RA": ("RA---TAN", RA0 + 0.05, n / 2, -12.9 / 3600), "DEC": ("DEC--TAN", DEC0 - 0.03, n / 2, 12.9 / 3600), "W": ("WAVE", 1.0, 1, 1.0)}
+        w.wcs.ctype = [ax[a][0] for a in order]; w.wcs.crval = [ax[a][1] for a in order]
+        w.wcs.crpix = [ax[a][2] for a in order]; w.wcs.cdelt = [ax[a][3] for a in order]
+        return w
+    w = wcs3(["RA", "DEC", "W"])
+    yy, xx = np.mgrid[0:n, 0:n]
+    sx_, sy_ = w.celestial.world_to_pixel_values(RA0, DEC0)
+    cube = np.random.default_rng(1).normal(0.3, 0.02, (P, n, n)).astype(np.float32)
+    for k in range(P):
+        cube[k] += (1 + k / 20.0) * np.exp(-((xx - sx_) ** 2 + (yy - sy_) ** 2) / (2 * 0.9 ** 2))
+        cube[k] += 0.6 * np.exp(-((xx - sx_ - 9) ** 2 + (yy - sy_ + 5) ** 2) / (2 * 0.9 ** 2))
+    cube[50] = np.nan; cube[51] = np.nan
+    hdr = (wcs3(["W", "RA", "DEC"]) if spec_fastest else w).to_header()
+    data = np.moveaxis(cube, 0, 2).copy() if spec_fastest else cube
+    hdr["BUNIT"] = "MJy/sr"
+    wl = np.array([sx.channel_center(k // 17 + 1, k % 17) for k in range(P)])
+    hdul = fits.HDUList([fits.PrimaryHDU(), fits.ImageHDU(data, hdr, name="IMAGE"), fits.ImageHDU(np.ones((n, n), np.int32), name="NHITS"),
+                         fits.ImageHDU(np.zeros((n, n), np.int32), name="FLAGS"),
+                         fits.BinTableHDU.from_columns([fits.Column("WAVELENGTH", "E", array=wl)], name="SPECTRAL_CHANNELS")])
+    b = io.BytesIO(); hdul.writeto(b)
+    _CUBE[key] = b.getvalue()
+    return _CUBE[key]
+
+
+def fake_range(url, start, end, want=None, timeout=None, retries=None):
+    """Range reads of the fake cube; the S3 copy can be switched off with FAKE_S3_DOWN=1."""
+    if "amazonaws" in url and os.environ.get("FAKE_S3_DOWN"):
+        raise RuntimeError("403 Forbidden")
+    blob = fake_cube_blob()
+    if start >= len(blob):
+        raise EOFError("range beyond end of file")
+    return blob[start:end + 1]
+
+
 def fake_get(url, timeout=90, retries=3, cache=True, **kw):
+    if "skies.esac.esa.int" in url or "/data/hips/" in url or "alasky" in url:
+        return fake_hips(url)
+    if "argus/sync" in url or "vo-tap" in url:
+        return fake_jwst(url)
     if "/SIA?" in url:
         return sia_votable() if "spherex_dr1&" in url else sia_votable()  # duplicates in 2nd coll → dedup test
     p = up.urlparse(url); q = up.parse_qs(p.query)
@@ -155,10 +257,7 @@ def main():
         yy, xx = np.mgrid[-4:5, -4:5]; w = np.clip(sub, 0, None)
         print(f"visit {ep}: centroid dx={np.sum(w*xx)/w.sum():+.2f}px dy={np.sum(w*yy)/w.sum():+.2f}px")
     # Flask API
-    import importlib.util
-    spec = importlib.util.spec_from_file_location("webapp", os.path.join(os.path.dirname(__file__), "..", "app.py"))
-    webapp = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(webapp)
+    import app as webapp
     sx.JOBS.clear()
     cl = webapp.app.test_client()
     j = cl.get(f"/api/job?ra={RA0}&dec={DEC0}&fov=3&det=1,2,3").get_json()
@@ -171,6 +270,35 @@ def main():
     assert s["status"] == "done", s
     print("API:", s["message"], "frames", len(s["result"]["frames"]))
     assert cl.get("/").status_code == 200
+    # DR1 all-sky cube: chosen directly, and as the fallback when SIA is down
+    import deepcube as dc
+    dc._http_range = fake_range
+    for case in ("direct", "fallback"):
+        sx.JOBS.clear(); dc._HDR_CACHE.clear()
+        if case == "fallback":
+            saved = sx.http_get
+            def sia_down(url, *a, **k):
+                if "/SIA?" in url:
+                    raise RuntimeError("502 Proxy Error (archive busy)")
+                return saved(url, *a, **k)
+            sx.http_get = sia_down
+            saved_cache_get = sx.CACHE.get
+            sx.CACHE.get = lambda key, *a, **k: None if "/SIA?" in key else saved_cache_get(key, *a, **k)  # no saved search either
+        j = cl.get(f"/api/job?ra={RA0}&dec={DEC0}&fov=4" + ("&source=cube" if case == "direct" else "")).get_json()
+        for _ in range(60):
+            s2 = cl.get(f"/api/job/{j['id']}").get_json()
+            if s2["status"] in ("done", "error"):
+                break
+            time.sleep(0.3)
+        if case == "fallback":
+            sx.http_get = saved
+            sx.CACHE.get = saved_cache_get
+        assert s2["status"] == "done", s2
+        r2 = s2["result"]
+        assert r2["mode"] == "deep_cube" and len(r2["frames"]) == 6 and len(r2["channels"]) == 100, (len(r2["frames"]), len(r2["channels"]))
+        fl = [e["flux"] for e in r2["exposures"]]
+        assert fl[-1] > 2.5 * fl[0], (fl[0], fl[-1])  # spectrum rises with wavelength as simulated
+        print(f"DR1 cube ({case}):", s2["message"], "| spectrum", round(fl[0], 2), "→", round(fl[-1], 2), "|", r2["warnings"][0][:90])
     print("resolve coords:", cl.get("/api/resolve?q=08h55m10.831s -07d14m42.53s").get_json())
     print("OK")
 

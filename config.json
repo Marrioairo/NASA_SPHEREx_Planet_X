@@ -14,7 +14,19 @@
   "max_concurrent_per_host": 8,
   "max_channel_payload_mb": 40,
   "sia_cache_hours": 3,
+  "sia_timeout_s": 45,
+  "sia_retries": 2,
   "default_per_visit": 3,
+  "dr1_cube": {
+    "_comment": "SPHEREx DR1 all-sky spectral cube (HEALPix order-5 tiles, 512x512x102, ~300 MB each). Only the needed byte ranges are read. It is a mosaic of all visits: no time information. Bases are tried in order (AWS S3 public bucket first, then IRSA). Update the hips_YYYYMMDD folder when IRSA publishes a new cube.",
+    "enabled": true,
+    "fallback_when_sia_fails": true,
+    "order": 5,
+    "bases": [
+      "https://nasa-irsa-spherex.s3.us-east-1.amazonaws.com/dr1/hips5_cube/hips_20261026/",
+      "https://irsa.ipac.caltech.edu/ibe/data/spherex/dr1/hips5_cube/hips_20261026/"
+    ]
+  },
   "cache_dir": "cache",
   "cache_max_gb": 5,
   "epoch_gap_days": 30,

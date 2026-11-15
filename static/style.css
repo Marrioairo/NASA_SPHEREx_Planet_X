@@ -137,21 +137,20 @@ button.on{background:var(--accent);color:#1a0d02;border-color:var(--accent)}
 .mvtag.new{background:#f472b633;color:#fbcfe8}.mvtag.known{background:#4fd18b26;color:#bbf7d0}.mvtag.unk{background:#facc1526;color:#fef08a}.mvtag.bad{background:#94a3b826;color:#cbd5e1}
 #find-movers.on{background:#f472b6;border-color:#f472b6;color:#2a0516}
 
-.team-badge {
-  display: inline-block;
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--accent);
-  background: rgba(255, 138, 61, 0.12);
-  border: 1px solid rgba(255, 138, 61, 0.35);
-  padding: 2px 7px;
-  border-radius: 4px;
-  margin-bottom: 3px;
-}
-.btn-sm {
-  font-size: 11px;
-  padding: 2px 6px;
-  border-radius: 4px;
-}
+/* transport icons */
+svg.ico { width: 16px; height: 16px; fill: currentColor; vertical-align: middle; display: inline-block; }
+#prev, #play, #next { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; }
+
+/* JWST footprints panel */
+.jwst-legend { display: flex; flex-wrap: wrap; gap: 14px; margin: 8px 0; font-size: 13px; }
+.jwst-legend i, #jwst-table i.sw { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+#jwst-table tbody tr { cursor: pointer; }
+#jwst-table tbody tr:hover { background: #1e293b; }
+#jwst-table tbody tr.sel { background: #1e3a5f; }
+#jwst-table td, #jwst-table th { padding: 4px 8px; text-align: left; white-space: nowrap; }
+#jwst-table a { color: #5cc8ff; }
+
+/* Sky context: JWST layers */
+.sky-jwst { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin: 8px 0 2px; font-size: 14px; }
+.sky-jwst input[type=range] { width: 110px; vertical-align: middle; }
+#sky-jw-note { margin: 2px 0 8px; }
