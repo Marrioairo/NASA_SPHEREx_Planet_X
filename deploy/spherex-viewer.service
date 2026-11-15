@@ -1,0 +1,16 @@
+[Unit]
+Description=SPHEREx Time-Domain Viewer
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=azureuser
+WorkingDirectory=/home/azureuser/spherexview
+Environment=PORT=8001
+Environment=SPHEREX_WRITE_TOKEN=krishna2026
+ExecStart=/home/azureuser/spherexview/.venv/bin/gunicorn -w 2 --threads 16 --timeout 180 -b 127.0.0.1:8001 app:app
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

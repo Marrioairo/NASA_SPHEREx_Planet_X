@@ -25,7 +25,7 @@ User=$RUN_USER
 WorkingDirectory=$APP_DIR
 Environment=PORT=$PORT
 Environment=SPHEREX_WRITE_TOKEN=${SPHEREX_WRITE_TOKEN:-}
-ExecStart=$APP_DIR/.venv/bin/gunicorn -w 1 --threads 16 --timeout 300 -b 0.0.0.0:$PORT app:app
+ExecStart=$APP_DIR/.venv/bin/gunicorn -w 2 --threads 16 --timeout 180 -b 127.0.0.1:$PORT app:app
 Restart=always
 RestartSec=3
 
