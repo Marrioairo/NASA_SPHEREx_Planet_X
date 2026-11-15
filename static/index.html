@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SPHEREx Time-Domain Viewer</title>
+<title>Krishna X Space | SPHEREx Time-Domain Explorer</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
@@ -14,7 +14,11 @@
 <header class="top">
   <div class="brand">
     <svg viewBox="0 0 32 32" width="28" height="28" aria-hidden="true"><circle cx="16" cy="16" r="13" fill="none" stroke="currentColor" stroke-width="2"/><ellipse cx="16" cy="16" rx="13" ry="5" fill="none" stroke="currentColor" stroke-width="1.4" transform="rotate(-25 16 16)"/><circle cx="23" cy="10" r="2.4" fill="#ff8a3d"/></svg>
-    <div><h1>SPHEREx Time-Domain Viewer</h1><p>Blink the infrared sky · 102 bands · 0.75–5 µm</p></div>
+    <div>
+      <div class="team-badge">KRISHNA X SPACE</div>
+      <h1>SPHEREx Time-Domain Explorer</h1>
+      <p>Infrared Blink Comparator & Planet X Discovery Engine · 102 Spectral Channels · 0.75–5 µm</p>
+    </div>
     <button type="button" id="tour-btn" class="tour-btn" title="Guided tour / Recorrido guiado">? Tour</button>
     <select id="lang" class="lang-sel" aria-label="Language" data-noi18n></select>
   </div>
@@ -69,23 +73,23 @@
     <div class="hud-measure" id="hud-measure" data-noi18n hidden></div>
 
     <div class="transport">
-      <button id="prev" title="Previous frame (←)">⏮</button>
+      <button id="prev" title="Previous frame (←)">◀</button>
       <button id="play" class="primary" title="Play / pause (space)">▶</button>
-      <button id="next" title="Next frame (→)">⏭</button>
+      <button id="next" title="Next frame (→)">▶</button>
       <input id="slider" type="range" min="0" max="0" value="0" aria-label="Frame">
       <label>Speed <input id="speed" type="range" min="1" max="12" value="3"> <output id="speed-out" data-noi18n>3 fps</output></label>
-      <button id="measure" title="Measure motion: click the object in one frame, step to another frame, click it again">📏 Measure</button>
-      <button id="probe" title="Click any star in the field to get its own spectrum and light curve">🎯 Probe</button>
-      <button id="find-movers" title="Automatically find objects that move between visits and check them against Gaia DR3">🔍 Find movers</button>
-      <button id="export-btn" title="Save the animation as a GIF or a video">🎞 Export</button>
+      <button id="measure" title="Measure motion: click the object in one frame, step to another frame, click it again">Measure</button>
+      <button id="probe" title="Click any star in the field to get its own spectrum and light curve">Probe</button>
+      <button id="find-movers" title="Automatically find objects that move between visits and check them against Gaia DR3">Find Movers</button>
+      <button id="export-btn" title="Save the animation as a GIF or a video">Export</button>
       <label title="Move the click to the star's light centroid (≤ 1.5 px). Shift+click places a point exactly."><input type="checkbox" id="snap" checked> snap</label>
-      <button id="save-cand" title="Save the measured object (or the field centre) as your own unconfirmed candidate PX-###" disabled>★ Save candidate</button>
+      <button id="save-cand" title="Save the measured object (or the field centre) as your own unconfirmed candidate PX-###" disabled>Save Candidate</button>
     </div>
 
     <div class="movers-panel" id="movers-panel" hidden>
-      <div class="row"><b>🔍 Find movers</b><span class="note" id="mv-status" data-noi18n></span><button type="button" id="mv-close" class="mv-close">✕</button></div>
+      <div class="row"><b>Find Movers</b><span class="note" id="mv-status" data-noi18n></span><button type="button" id="mv-close" class="mv-close">✕</button></div>
       <div class="tablewrap"><table id="mv-table"><thead><tr><th>#</th><th>RA / Dec</th><th>μ</th><th>PA</th><th>S/N</th><th>Visits</th><th>Gaia DR3</th><th></th></tr></thead><tbody data-noi18n></tbody></table></div>
-      <p class="note">Pink = no Gaia DR3 counterpart (worth a look) · green = known Gaia mover · yellow = Gaia motion differs · grey = Gaia says static (likely spurious). Candidates are suggestions: check them with 📏 Measure, the flags and several visits.</p>
+      <p class="note">Pink = no Gaia DR3 counterpart (worth a look) · green = known Gaia mover · yellow = Gaia motion differs · grey = Gaia says static (likely spurious). Candidates are suggestions: check them with Measure, the flags and several visits.</p>
     </div>
     <div class="export-panel" id="export-panel" hidden>
       <label>Format <select id="ex-format"><option value="gif">Animated GIF</option><option value="video">Video (MP4 / WebM)</option></select></label>
@@ -213,7 +217,7 @@
       <p class="note" id="data-info" data-noi18n></p>
     </div>
     <div class="panel" id="tab-candidates">
-      <p class="note" data-i18n-html="candnote">Objects <b>you</b> flagged with 📏 Measure → ★ Save candidate. They are unconfirmed until checked: make sure the object is in several visits and arrays, is not a Gaia/WISE star with known proper motion, and has no FLAGS (ghost, streak, persistence…) at its position. Saved on the server in <span class="mono">data/candidates.json</span>.</p>
+      <p class="note" data-i18n-html="candnote">Objects <b>you</b> flagged with Measure → Save Candidate. They are unconfirmed until checked: make sure the object is in several visits and arrays, is not a Gaia/WISE star with known proper motion, and has no FLAGS (ghost, streak, persistence…) at its position. Saved on the server in <span class="mono">data/candidates.json</span>.</p>
       <div class="row"><button id="cand-csv">Export CSV</button><button id="cand-json">Export JSON</button></div>
       <div id="cand-list" data-noi18n class="cands"></div>
     </div>

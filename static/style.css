@@ -136,3 +136,22 @@ button.on{background:var(--accent);color:#1a0d02;border-color:var(--accent)}
 .mvtag{display:inline-block;font-size:11px;padding:1px 6px;border-radius:5px}
 .mvtag.new{background:#f472b633;color:#fbcfe8}.mvtag.known{background:#4fd18b26;color:#bbf7d0}.mvtag.unk{background:#facc1526;color:#fef08a}.mvtag.bad{background:#94a3b826;color:#cbd5e1}
 #find-movers.on{background:#f472b6;border-color:#f472b6;color:#2a0516}
+
+.team-badge {
+  display: inline-block;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--accent);
+  background: rgba(255, 138, 61, 0.12);
+  border: 1px solid rgba(255, 138, 61, 0.35);
+  padding: 2px 7px;
+  border-radius: 4px;
+  margin-bottom: 3px;
+}
+.btn-sm {
+  font-size: 11px;
+  padding: 2px 6px;
+  border-radius: 4px;
+}

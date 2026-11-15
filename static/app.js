@@ -850,8 +850,8 @@ const TOUR = {
       en: ["2 · Watch the sky blink", "Left: a <b>blink plate</b> like the one used to discover Pluto. Right: <b>infrared false colour</b> — cold objects look red. North is up, east is left; each frame is one SPHEREx visit (about 6 months apart)."],
       es: ["2 · Mira el cielo parpadear", "Izquierda: una <b>placa de parpadeo</b>, como la que se usó para descubrir Plutón. Derecha: <b>falso color infrarrojo</b>, los objetos fríos se ven rojos. Norte arriba, este a la izquierda; cada cuadro es una visita de SPHEREx (unos 6 meses entre cada una)."] },
     { sel: ".transport",
-      en: ["3 · Play, measure, share", "Play and set the speed. <b>📏 Measure</b>: click an object in two frames to get its motion in arcsec/yr. <b>🎯 Probe</b>: click any other star to get its own spectrum and light curve. <b>🔍 Find movers</b> searches the field automatically. <b>🎞 Export</b> saves the animation as a GIF or video."],
-      es: ["3 · Reproduce, mide y comparte", "Reproduce y ajusta la velocidad. <b>📏 Measure</b>: haz clic en un objeto en dos cuadros y obtén su movimiento en segundos de arco por año. <b>🎯 Probe</b>: haz clic en cualquier otra estrella y obtén su propio espectro y curva de luz. <b>🔍 Buscar móviles</b> revisa el campo automáticamente. <b>🎞 Export</b> guarda la animación como GIF o video."] },
+      en: ["3 · Play, measure, share", "Play and set the speed. <b>Measure</b>: click an object in two frames to get its motion in arcsec/yr. <b>🎯 Probe</b>: click any other star to get its own spectrum and light curve. <b>🔍 Find movers</b> searches the field automatically. <b>🎞 Export</b> saves the animation as a GIF or video."],
+      es: ["3 · Reproduce, mide y comparte", "Reproduce y ajusta la velocidad. <b>Measure</b>: haz clic en un objeto en dos cuadros y obtén su movimiento en segundos de arco por año. <b>🎯 Probe</b>: haz clic en cualquier otra estrella y obtén su propio espectro y curva de luz. <b>🔍 Buscar móviles</b> revisa el campo automáticamente. <b>🎞 Export</b> guarda la animación como GIF o video."] },
     { sel: "#lg-math", box: "fieldset",
       en: ["4 · Make movers pop out", "Choose <b>Subtract median of all frames</b>: stars that stay still disappear, and anything that moved leaves a white-and-black pair."],
       es: ["4 · Haz que resalte lo que se mueve", "Elige <b>Subtract median of all frames</b>: las estrellas fijas desaparecen y lo que se movió deja una pareja de mancha blanca y negra."] },
@@ -1082,14 +1082,14 @@ function measureClick(x, y, exact = false) {
   S.measure.result = null;
   const box = $("#hud-measure"); box.hidden = false;
   if (S.measure.pts.length === 1) {
-    box.textContent = `📏 Point 1: ${sexa(ra, dec)} on ${mjdToDate(ep.t_mjd)} (frame ${S.idx + 1}), ${how}.\nNow step to another frame (⏭) and click the same object. (Shift+click = no snapping)`;
+    box.textContent = `[Measure] Point 1: ${sexa(ra, dec)} on ${mjdToDate(ep.t_mjd)} (frame ${S.idx + 1}), ${how}.\nNow step to another frame (⏭) and click the same object. (Shift+click = no snapping)`;
   } else {
     const [p1, p2] = [...S.measure.pts].sort((u, w) => u.t - w.t);
     const dmid = ((p1.dec + p2.dec) / 2) * D2R;
     const dra = ((((p2.ra - p1.ra) + 540) % 360) - 180) * Math.cos(dmid) * 3600, ddec = (p2.dec - p1.dec) * 3600;
     const sep = Math.hypot(dra, ddec), dt = (p2.t - p1.t) / 365.25;
     if (Math.abs(dt) < 1 / 365.25) {
-      box.textContent = "📏 Both clicks are on the same date — pick two different frames."; S.measure.pts = [S.measure.pts[0]]; render(); return;
+      box.textContent = "[Measure] Both clicks are on the same date — pick two different frames."; S.measure.pts = [S.measure.pts[0]]; render(); return;
     }
     const pa = ((Math.atan2(dra, ddec) / D2R) + 360) % 360, rate = sep / dt, pix = S.result.grid.pixscale_arcsec;
     S.measure.result = { ra: p2.ra, dec: p2.dec, sep_arcsec: +sep.toFixed(2), dt_yr: +dt.toFixed(3), rate_arcsec_yr: +rate.toFixed(2),
@@ -1173,7 +1173,7 @@ function renderMovers() {
     <td>${m.snr.toFixed(0)}${m.sat ? " ⚠sat" : ""}${m.blended ? " ⚠blend" : ""}<br><small>${m.signif.toFixed(1)}σ</small></td>
     <td>${m.mids ? `${m.hits + 2}/${m.mids + 2}` : "2/2"}</td>
     <td><span class="mvtag ${m.gaia.cls}">${t(m.gaia.k)}</span>${m.gaia.mu != null ? `<br><small>Gaia μ ${m.gaia.mu.toFixed(2)}″/yr</small>` : ""}</td>
-    <td class="mvact"><button data-act="show" title="Show">👁</button><button data-act="probe" title="Probe">🎯</button><button data-act="save" title="Save candidate">★</button></td></tr>`).join("");
+    <td class="mvact"><button data-act="show" class="btn-sm" title="Show">View</button><button data-act="probe" class="btn-sm" title="Probe">Probe</button><button data-act="save" title="Save candidate">★</button></td></tr>`).join("");
   tb.querySelectorAll("tr").forEach((tr) => {
     const m = S.movers.find((x) => x.n === +tr.dataset.n);
     tr.querySelector('[data-act="show"]').addEventListener("click", () => { S.moverSel = m.n; stop(); renderMovers(); render(); });
@@ -1212,7 +1212,7 @@ async function probeClick(x, y, exact) {
   const yr = mjdToYear(S.frames[S.idx].ep.t_mjd);
   S.probe = { ra, dec, loading: true, gaia: nearestGaia(ra, dec, yr) };
   render(); renderSubject();
-  $("#hud-measure").textContent = `🎯 Measuring the star at ${sexa(ra, dec)} in every exposure…${S.partial ? " (the movie is still downloading: only the exposures already downloaded will be used)" : ""}`;
+  $("#hud-measure").textContent = `[Probe] Measuring the star at ${sexa(ra, dec)} in every exposure…${S.partial ? " (the movie is still downloading: only the exposures already downloaded will be used)" : ""}`;
   const t0 = performance.now(), ctl = new AbortController(), to = setTimeout(() => ctl.abort(), 60000);
   try {
     const r = await fetch(apiURL("/api/photometry"), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ params: S.result.params, ra, dec }), signal: ctl.signal });
@@ -1222,7 +1222,7 @@ async function probeClick(x, y, exact) {
     S.probe.data = d; S.probe.loading = false;
     const n = d.exposures.filter((e) => e.flux != null).length;
     const partialNote = d.missing ? ` Used ${d.n - d.missing} of ${d.n} exposures (${d.missing} ${S.partial ? "still downloading — click again when the download finishes" : "could not be downloaded"}).` : "";
-    $("#hud-measure").textContent = `🎯 Star at ${sexa(ra, dec)}: ${n} measurements in ${((performance.now() - t0) / 1000).toFixed(1)} s — see Spectrum and Light curve.${partialNote} Click another star, or “Back to target”.`;
+    $("#hud-measure").textContent = `[Probe] Star at ${sexa(ra, dec)}: ${n} measurements in ${((performance.now() - t0) / 1000).toFixed(1)} s — see Spectrum and Light curve.${partialNote} Click another star, or “Back to target”.`;
     log("info", `Probe: spectrum + light curve of the star at ${sexa(ra, dec)} (${n} measurements)`);
     drawSpectrum(); drawLightcurve(); render();
     const active = $$(".tab").find((t) => t.classList.contains("active"));
@@ -1230,7 +1230,7 @@ async function probeClick(x, y, exact) {
   } catch (e) {
     const msg = e.name === "AbortError" ? "the server took more than 60 s — try again in a moment" : e.message;
     S.probe = null; render(); renderSubject();
-    $("#hud-measure").textContent = `🎯 Could not measure there: ${msg}`;
+    $("#hud-measure").textContent = `[Probe] Could not measure there: ${msg}`;
     log("error", `Probe failed: ${msg}`);
   } finally { clearTimeout(to); }
 }
@@ -1241,7 +1241,7 @@ function renderSubject() {
     if (!S.probe) { el.innerHTML = t("subjTarget"); continue; }
     const g = S.probe.gaia;
     const gtxt = g ? ` · Gaia DR3 ${g.id ?? ""}: G = ${g.mag != null ? (+g.mag).toFixed(2) : "?"}, μ = ${(Math.hypot(g.pmra || 0, g.pmdec || 0) / 1000).toFixed(3)}″/yr${g.plx != null ? `, ϖ = ${(+g.plx).toFixed(2)} mas` : ""}` : (S.cats.gaia ? ` · ${t("noGaia")}` : "");
-    el.innerHTML = `${t("subjStar")} <b style="color:#22d3ee">🎯 ${t("starAt")} ${sexa(S.probe.ra, S.probe.dec)}</b>${S.probe.loading ? t("measuring") : ""}<span class="mono">${gtxt}</span> <button type="button" class="back-target">${t("back")}</button>`;
+    el.innerHTML = `${t("subjStar")} <b style="color:#22d3ee">${t("starAt")} ${sexa(S.probe.ra, S.probe.dec)}</b>${S.probe.loading ? t("measuring") : ""}<span class="mono">${gtxt}</span> <button type="button" class="back-target">${t("back")}</button>`;
     el.querySelector(".back-target").addEventListener("click", clearProbe);
   }
 }
@@ -1263,9 +1263,9 @@ function renderCandidates() {
   $("#cand-presets").innerHTML = S.cands.map((c) => `<button class="cand" data-cand="${c.id}" title="Your candidate (${c.status})">🪐 ${c.id}</button>`).join("");
   $$("#cand-presets button").forEach((b) => b.addEventListener("click", () => openCandidate(b.dataset.cand)));
   const list = $("#cand-list");
-  if (!S.cands.length) { list.innerHTML = '<p class="note">No candidates yet. Use 📏 Measure on a moving object, then ★ Save candidate.</p>'; return; }
+  if (!S.cands.length) { list.innerHTML = '<p class="note">No candidates yet. Use Measure on a moving object, then ★ Save candidate.</p>'; return; }
   list.innerHTML = S.cands.slice().reverse().map((c) => `<div class="candcard" data-id="${c.id}">
-    <h4>🪐 ${c.id} <span class="st">${c.status}</span></h4>
+    <h4>${c.id} <span class="st">${c.status}</span></h4>
     <div class="mono">${sexa(c.ra, c.dec)} · ${(+c.ra).toFixed(5)} ${(+c.dec).toFixed(5)}</div>
     <div>${c.rate_arcsec_yr != null ? `${c.rate_arcsec_yr}″/yr (${Math.round(c.rate_arcsec_yr * 1000)} mas/yr; μα* ${c.pmra_mas_yr ?? "?"}, μδ ${c.pmdec_mas_yr ?? "?"}) toward PA ${c.pa_deg}° · ${c.sep_arcsec}″ between ${c.date1} and ${c.date2}` : "no motion measured"} · saved ${c.created}</div>
     <textarea rows="2" placeholder="Notes (what you checked: Gaia, flags, arrays…)"></textarea>
