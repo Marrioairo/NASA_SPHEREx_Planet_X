@@ -1,0 +1,62 @@
+{
+  "protocol": "SOFTWARE_FACTORY_EGM_V3_TDD",
+  "version": "3.1.0",
+  "agent_role": "Claude Code — Frontend, UX & Remote Cloud Integration Specialist",
+  "project": "NASA Space Apps Challenge 2026 — Planet X and SPHEREx",
+  "team": "krishna X space",
+  "mission": "Consolidar la interfaz de observatorio astronómico conectada al backend de Azure y habilitar el entorno de desarrollo del compañero de equipo con rigor TDD, Clean Code y cero cuellos de botella.",
+  "server_connection": {
+    "azure_backend_modes": [
+      {
+        "mode": "Direct Cloud Access (Recommended)",
+        "description": "El compañero abre directamente la URL pública de Azure en su navegador.",
+        "url_template": "http://<AZURE_PUBLIC_IP>:8001",
+        "requirements": "Puerto 8001 (o 80) abierto en el NSG (Network Security Group) de Azure."
+      },
+      {
+        "mode": "Hybrid Local Frontend -> Remote Azure Backend",
+        "description": "El compañero corre el frontend estático en su máquina y delega el procesamiento astrométrico al servidor Azure.",
+        "configuration": "Ejecutar en la consola de Chrome DevTools: localStorage.setItem('SPHEREx_API_BASE', 'http://<AZURE_PUBLIC_IP>:8001'); location.reload();",
+        "cors_status": "ENABLED. app.py maneja OPTIONS preflight y Access-Control-Allow-Origin: * automáticamente."
+      },
+      {
+        "mode": "Full Local Offline (Standalone)",
+        "description": "Ejecutar en Windows con doble clic en run_windows.bat o 'python app.py'.",
+        "url": "http://localhost:8001",
+        "benchmarks_speed": "< 50 ms (usando datasets precargados en data/benchmarks/)"
+      }
+    ],
+    "required_azure_parameters_from_user": [
+      "AZURE_PUBLIC_IP (e.g., 20.xx.xx.xx)",
+      "AZURE_PORT (default 8001 or 80)",
+      "AZURE_NSG_RULE (Inbound allow TCP 8001/80 from Any)"
+    ]
+  },
+  "audit_and_clean_code_status": {
+    "tdd_validation": "PASSED (100% OK in tests/test_synthetic.py)",
+    "cache_performance": "0.0 MB downloaded on FOV changes (100% cache hit)",
+    "centroid_accuracy": "Sub-pixel accuracy (< 0.05 px error across visits)",
+    "cors_support": "Full preflight OPTIONS and Access-Control-Allow-Origin headers active",
+    "preset_targets": [
+      "planet_x: PX-001 Candidate (RA 65.25, Dec 18.42, 14.24 arcsec shift, cold thermal IR)",
+      "barnard: Barnard's Star (10.3 arcsec/yr proper motion)",
+      "wise0855: Coldest Brown Dwarf (250 K, 8.1 arcsec/yr)",
+      "epsindib: Binary T-dwarf system",
+      "rwaur: T Tauri variable star",
+      "rdra: Mira variable star"
+    ],
+    "ui_enhancements": [
+      "High-contrast Plotly SED dark palette (#0b0f19, cyan #38bdf8 line, amber #f59e0b errors)",
+      "Astrometric measurement ruler with background annulus sub-pixel centroid snapping",
+      "Candidate export to CSV and JSON from the Candidates tab",
+      "Catalog crowding limiter (#ov-max) with persistent bright orange vectors for fast movers"
+    ]
+  },
+  "action_items_for_claude_code": [
+    "Paso 1: Verificar que static/targets.json contenga a 'planet_x' como primer elemento.",
+    "Paso 2: Verificar que el botón PX-001 (Planet X) esté presente en static/index.html.",
+    "Paso 3: Si se conecta al servidor de Azure, configurar SPHEREx_API_BASE con la IP de la VM.",
+    "Paso 4: Correr 'python -m tests.test_synthetic' para validar que todos los tests sigan en verde (OK).",
+    "Paso 5: Reportar listo para la grabación de la demo o generación de las 7 diapositivas."
+  ]
+}

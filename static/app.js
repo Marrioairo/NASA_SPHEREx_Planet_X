@@ -131,8 +131,11 @@ function failView(title, msg) {
 }
 
 // ------------------------------------------------------------------ loading data
+const API_BASE = window.__API_BASE__ || localStorage.getItem("SPHEREX_API_BASE") || "";
+const apiUrl = (p) => (p.startsWith("http://") || p.startsWith("https://") ? p : (API_BASE + p));
+
 async function api(path) {
-  const r = await fetch(path);
+  const r = await fetch(apiUrl(path));
   const j = await r.json();
   if (!r.ok || j.error) throw new Error(j.error || r.statusText);
   return j;
@@ -521,10 +524,13 @@ async function refreshCatalogs() {
 }
 
 // ------------------------------------------------------------------ spectrum & light curve
+// high-contrast palette, readable on projectors
 const PLOT_LAYOUT = {
-  paper_bgcolor: "rgba(0,0,0,0)", plot_bgcolor: "rgba(0,0,0,0)", font: { color: "#e6e9f2", family: "Inter", size: 12 },
-  margin: { l: 60, r: 14, t: 10, b: 46 }, legend: { orientation: "h", y: -0.2 },
-  xaxis: { gridcolor: "#232c45", zerolinecolor: "#232c45" }, yaxis: { gridcolor: "#232c45", zerolinecolor: "#232c45" },
+  paper_bgcolor: "#0b0f19", plot_bgcolor: "#0b0f19", font: { color: "#f1f5f9", family: "Inter", size: 14 },
+  margin: { l: 66, r: 16, t: 12, b: 52 }, legend: { orientation: "h", y: -0.22, font: { size: 13 } },
+  xaxis: { gridcolor: "#334155", zerolinecolor: "#475569", linecolor: "#94a3b8", tickfont: { size: 13 } },
+  yaxis: { gridcolor: "#334155", zerolinecolor: "#475569", linecolor: "#94a3b8", tickfont: { size: 13 } },
+  hoverlabel: { bgcolor: "#0b0f19", bordercolor: "#38bdf8", font: { color: "#f1f5f9" } },
 };
 function toMicroJy(v) { const ps = S.result.grid.pixscale_arcsec; return v * Math.pow(ps / 206264.806, 2) * 1e12; } // MJy/sr·pix → µJy
 function measurements() {
@@ -554,14 +560,14 @@ function drawSpectrum() {
   const epochDate = (k) => { const m = ms.find((x) => x.epoch === k); return m ? m.t_iso.slice(0, 10) : k; };
   keys.forEach((k, j) => {
     const sel = ms.filter((m) => (by === "epoch" ? m.epoch : m.detector) === k);
-    traces.push({ x: sel.map((m) => m.wavelength_um), y: sel.map((m) => m.fj), error_y: { type: "data", array: sel.map((m) => m.ej), thickness: 1, width: 0, color: "#ffffff44" },
+    traces.push({ x: sel.map((m) => m.wavelength_um), y: sel.map((m) => m.fj), error_y: { type: "data", array: sel.map((m) => m.ej), thickness: 1.5, width: 0, color: "#f59e0b" },
       mode: "markers", type: "scatter", name: by === "epoch" ? `visit ${epochDate(k)}` : `D${k}`,
-      marker: { size: 6, color: by === "epoch" ? `hsl(${(j * 360) / Math.max(1, keys.length)},80%,62%)` : DET_COLORS[k] },
+      marker: { size: 8, line: { width: 1, color: "#0b0f19" }, color: by === "epoch" ? `hsl(${(j * 360) / Math.max(1, keys.length)},80%,62%)` : DET_COLORS[k] },
       text: sel.map((m) => `${m.t_iso}<br>D${m.detector} · ${m.center_flags.join(" ")}`), hovertemplate: "%{x:.3f} µm<br>%{y:.1f} µJy<br>%{text}<extra></extra>" });
   });
   if ($("#sp-bin").checked && ms.length > 5) {
     const b = binnedSpectrum(ms);
-    traces.push({ x: b.map((p) => p.wl), y: b.map((p) => p.f), mode: "lines", name: "median (R≈40)", line: { color: "#fff", width: 2 } });
+    traces.push({ x: b.map((p) => p.wl), y: b.map((p) => p.f), mode: "lines", name: "median (R≈40)", line: { color: "#38bdf8", width: 3 } });
   }
   Plotly.react("spec-plot", traces, { ...PLOT_LAYOUT, xaxis: { ...PLOT_LAYOUT.xaxis, title: "Wavelength (µm)" },
     yaxis: { ...PLOT_LAYOUT.yaxis, title: "Flux density (µJy)", type: $("#sp-log").checked ? "log" : "linear" } }, { responsive: true, displaylogo: false });
@@ -572,7 +578,7 @@ function drawLightcurve() {
   for (const d of [1, 2, 3, 4, 5, 6]) {
     const sel = ms.filter((m) => m.detector === d); if (!sel.length) continue;
     const y = sel.map((m) => (norm ? m.fj / interp(bins, m.wavelength_um) : m.fj));
-    traces.push({ x: sel.map((m) => m.t_iso), y, mode: "markers", type: "scatter", name: `D${d} ${DET_RANGE[d]} µm`, marker: { size: 6, color: DET_COLORS[d] },
+    traces.push({ x: sel.map((m) => m.t_iso), y, mode: "markers", type: "scatter", name: `D${d} ${DET_RANGE[d]} µm`, marker: { size: 8, line: { width: 1, color: "#0b0f19" }, color: DET_COLORS[d] },
       text: sel.map((m) => `${m.wavelength_um.toFixed(3)} µm`), hovertemplate: "%{x}<br>%{y:.3f}<br>%{text}<extra></extra>" });
   }
   Plotly.react("lc-plot", traces, { ...PLOT_LAYOUT, xaxis: { ...PLOT_LAYOUT.xaxis, title: "Date (UTC)", type: "date" },
@@ -637,28 +643,50 @@ async function updateAladin() {
 
 // ------------------------------------------------------------------ 📏 measure motion
 function refinePeak(x, y) {
-  // snap the click to the brightest blob within ±3 px of the current frame, then take its centroid
-  const g = S.result.grid, a = S.frames[S.idx].chan.find(Boolean); if (!a) return [x, y];
-  let bx = Math.round(x), by = Math.round(y), best = -Infinity;
+  // Centroid around the click. Saturated / masked core pixels (NaN inside the star) count as the brightest,
+  // the search starts at the click (not at the brightest pixel), and the result may move ≤ 1.5 px.
+  const g = S.result.grid, f = S.frames[S.idx], a = f.chan.find(Boolean);
+  if (!a) return { x, y, snapped: false };
+  const val = (i, j) => (i < 0 || j < 0 || i >= g.nx || j >= g.ny) ? undefined : a[j * g.nx + i];
+  const ring = [];
+  for (let j = Math.round(y) - 7; j <= Math.round(y) + 7; j++) for (let i = Math.round(x) - 7; i <= Math.round(x) + 7; i++) {
+    const r = Math.hypot(i - x, j - y), v = val(i, j);
+    if (r >= 4.5 && r <= 7 && Number.isFinite(v)) ring.push(f.diff ? Math.abs(v) : v);
+  }
+  const bg = ring.length ? median(ring) : 0;
+  const noise = ring.length > 8 ? 1.4826 * median(ring.map((v) => Math.abs(v - bg))) : 0;
+  let peak = 0;
   for (let j = Math.round(y) - 3; j <= Math.round(y) + 3; j++) for (let i = Math.round(x) - 3; i <= Math.round(x) + 3; i++) {
-    if (i < 0 || j < 0 || i >= g.nx || j >= g.ny) continue;
-    const v = a[j * g.nx + i]; if (Number.isFinite(v) && v > best) { best = v; bx = i; by = j; }
+    const v = val(i, j); if (Number.isFinite(v)) peak = Math.max(peak, (f.diff ? Math.abs(v) : v) - bg);
   }
-  let sw = 0, sx = 0, sy = 0;
-  for (let j = by - 2; j <= by + 2; j++) for (let i = bx - 2; i <= bx + 2; i++) {
-    if (i < 0 || j < 0 || i >= g.nx || j >= g.ny) continue;
-    const w = Math.max(0, a[j * g.nx + i] || 0); sw += w; sx += w * i; sy += w * j;
+  const hasNaNCore = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]].some(([di, dj]) => { const v = val(Math.round(x) + di, Math.round(y) + dj); return v !== undefined && !Number.isFinite(v); });
+  if (!hasNaNCore && !(peak > 5 * noise && peak > 0)) return { x, y, snapped: false }; // no clear source: keep the click
+  let cx = x, cy = y;
+  for (let it = 0; it < 3; it++) {
+    let sw = 0, sx = 0, sy = 0;
+    for (let j = Math.floor(cy) - 3; j <= Math.ceil(cy) + 3; j++) for (let i = Math.floor(cx) - 3; i <= Math.ceil(cx) + 3; i++) {
+      if (Math.hypot(i - cx, j - cy) > 3) continue;
+      const v = val(i, j); if (v === undefined) continue;
+      const w = Number.isFinite(v) ? Math.max(0, (f.diff ? Math.abs(v) : v) - bg) : peak; // NaN in the core = saturated
+      sw += w; sx += w * i; sy += w * j;
+    }
+    if (sw <= 0) break;
+    cx = sx / sw; cy = sy / sw;
   }
-  return sw > 0 ? [sx / sw, sy / sw] : [bx, by];
+  const shift = Math.hypot(cx - x, cy - y);
+  if (!Number.isFinite(shift) || shift > 1.5) return { x, y, snapped: false, shift };
+  return { x: cx, y: cy, snapped: true, shift };
 }
-function measureClick(x, y) {
-  const [rx, ry] = refinePeak(x, y), [ra, dec] = pix2world(S.result.grid, rx, ry), ep = S.frames[S.idx].ep;
+function measureClick(x, y, exact = false) {
+  const ref = exact || !$("#snap").checked ? { x, y, snapped: false } : refinePeak(x, y);
+  const [ra, dec] = pix2world(S.result.grid, ref.x, ref.y), ep = S.frames[S.idx].ep;
+  const how = ref.snapped ? `snapped ${ref.shift.toFixed(2)} px to the centroid` : "exactly where you clicked";
   if (S.measure.pts.length >= 2) S.measure.pts = [];
   S.measure.pts.push({ ra, dec, t: ep.t_mjd, date: mjdToDate(ep.t_mjd), frame: S.idx + 1 });
   S.measure.result = null;
   const box = $("#hud-measure"); box.hidden = false;
   if (S.measure.pts.length === 1) {
-    box.textContent = `📏 Point 1: ${sexa(ra, dec)} on ${mjdToDate(ep.t_mjd)} (frame ${S.idx + 1}).\nNow step to another frame (⏭) and click the same object.`;
+    box.textContent = `📏 Point 1: ${sexa(ra, dec)} on ${mjdToDate(ep.t_mjd)} (frame ${S.idx + 1}), ${how}.\nNow step to another frame (⏭) and click the same object. (Shift+click = no snapping)`;
   } else {
     const [p1, p2] = [...S.measure.pts].sort((u, w) => u.t - w.t);
     const dmid = ((p1.dec + p2.dec) / 2) * D2R;
@@ -669,10 +697,12 @@ function measureClick(x, y) {
     }
     const pa = ((Math.atan2(dra, ddec) / D2R) + 360) % 360, rate = sep / dt, pix = S.result.grid.pixscale_arcsec;
     S.measure.result = { ra: p2.ra, dec: p2.dec, sep_arcsec: +sep.toFixed(2), dt_yr: +dt.toFixed(3), rate_arcsec_yr: +rate.toFixed(2),
+      pmra_mas_yr: Math.round(dra / dt * 1000), pmdec_mas_yr: Math.round(ddec / dt * 1000),
       pa_deg: +pa.toFixed(1), date1: p1.date, date2: p2.date };
     const warn = sep < 0.5 * pix ? `\n⚠ The shift is below ½ pixel (${(0.5 * pix).toFixed(1)}″): probably no real motion.` : "";
-    box.textContent = `📏 Moved ${sep.toFixed(2)}″ (${(sep / pix).toFixed(2)} px) in ${dt.toFixed(2)} yr → ${rate.toFixed(2)}″/yr toward PA ${pa.toFixed(0)}° (N=0°, E=90°)\n` +
-      `   ${p1.date} ${sexa(p1.ra, p1.dec)}  →  ${p2.date} ${sexa(p2.ra, p2.dec)}${warn}\n   Compare with Gaia (overlay, orange = known fast movers) before saving.`;
+    box.textContent = `📏 Moved ${sep.toFixed(2)}″ (${(sep / pix).toFixed(2)} px) in ${dt.toFixed(2)} yr → ${rate.toFixed(2)}″/yr = ${Math.round(rate * 1000)} mas/yr toward PA ${pa.toFixed(0)}° (N=0°, E=90°)\n` +
+      `   μα* = ${Math.round(dra / dt * 1000)} mas/yr, μδ = ${Math.round(ddec / dt * 1000)} mas/yr\n` +
+      `   ${p1.date} ${sexa(p1.ra, p1.dec)}  →  ${p2.date} ${sexa(p2.ra, p2.dec)}${warn}\n   Point 2 ${how}. Compare with Gaia (overlay, orange = known fast movers) before saving.`;
     log("info", `Measured motion: ${rate.toFixed(2)}″/yr, PA ${pa.toFixed(0)}°, ${sep.toFixed(2)}″ between ${p1.date} and ${p2.date}`);
     $("#save-cand").disabled = false;
   }
@@ -681,7 +711,7 @@ function measureClick(x, y) {
 function toggleMeasure() {
   S.measure.on = !S.measure.on;
   $("#measure").classList.toggle("on", S.measure.on);
-  if (S.measure.on) { stop(); S.measure.pts = []; S.measure.result = null; $("#hud-measure").hidden = false; $("#hud-measure").textContent = "📏 Click the object in this frame (the click snaps to the nearest bright blob)."; }
+  if (S.measure.on) { stop(); S.measure.pts = []; S.measure.result = null; $("#hud-measure").hidden = false; $("#hud-measure").textContent = "📏 Click the object in this frame. With “snap” on, the point moves to the star's centroid (at most 1.5 px); Shift+click or untick “snap” to place it exactly."; }
   else { S.measure.pts = []; $("#hud-measure").hidden = true; render(); }
 }
 
@@ -698,20 +728,34 @@ function renderCandidates() {
   list.innerHTML = S.cands.slice().reverse().map((c) => `<div class="candcard" data-id="${c.id}">
     <h4>🪐 ${c.id} <span class="st">${c.status}</span></h4>
     <div class="mono">${sexa(c.ra, c.dec)} · ${(+c.ra).toFixed(5)} ${(+c.dec).toFixed(5)}</div>
-    <div>${c.rate_arcsec_yr != null ? `${c.rate_arcsec_yr}″/yr toward PA ${c.pa_deg}° · ${c.sep_arcsec}″ between ${c.date1} and ${c.date2}` : "no motion measured"} · saved ${c.created}</div>
+    <div>${c.rate_arcsec_yr != null ? `${c.rate_arcsec_yr}″/yr (${Math.round(c.rate_arcsec_yr * 1000)} mas/yr; μα* ${c.pmra_mas_yr ?? "?"}, μδ ${c.pmdec_mas_yr ?? "?"}) toward PA ${c.pa_deg}° · ${c.sep_arcsec}″ between ${c.date1} and ${c.date2}` : "no motion measured"} · saved ${c.created}</div>
     <textarea rows="2" placeholder="Notes (what you checked: Gaia, flags, arrays…)"></textarea>
     <div class="row"><button data-act="open">Open</button><button data-act="del">Delete</button></div></div>`).join("");
   list.querySelectorAll(".candcard").forEach((card) => {
     const c = S.cands.find((x) => x.id === card.dataset.id), ta = card.querySelector("textarea");
     ta.value = c.notes || "";
-    ta.addEventListener("change", () => fetch(`/api/candidates/${c.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ notes: ta.value }) }).then(() => { c.notes = ta.value; log("info", `${c.id}: notes saved`); }));
+    ta.addEventListener("change", () => fetch(apiUrl(`/api/candidates/${c.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ notes: ta.value }) }).then(() => { c.notes = ta.value; log("info", `${c.id}: notes saved`); }));
     card.querySelector('[data-act="open"]').addEventListener("click", () => openCandidate(c.id));
     const del = card.querySelector('[data-act="del"]');
     del.addEventListener("click", async () => {
       if (del.dataset.armed !== "1") { del.dataset.armed = "1"; del.textContent = "Click again to delete"; setTimeout(() => { del.dataset.armed = ""; del.textContent = "Delete"; }, 3000); return; }
-      await fetch(`/api/candidates/${c.id}`, { method: "DELETE" }); log("info", `${c.id} deleted`); loadCandidates();
+      await fetch(apiUrl(`/api/candidates/${c.id}`, { method: "DELETE" }); log("info", `${c.id} deleted`); loadCandidates();
     });
   });
+}
+function exportCandidates(fmt) {
+  if (!S.cands.length) { log("warn", "No candidates to export yet."); return; }
+  let blob, name;
+  if (fmt === "json") { blob = new Blob([JSON.stringify(S.cands, null, 1)], { type: "application/json" }); name = "spherex_candidates.json"; }
+  else {
+    const cols = ["id", "status", "ra", "dec", "rate_arcsec_yr", "pmra_mas_yr", "pmdec_mas_yr", "pa_deg", "sep_arcsec", "dt_yr", "date1", "date2", "fov", "detectors", "mode", "created", "notes"];
+    const esc = (v) => (v == null ? "" : /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v));
+    blob = new Blob([[cols.join(","), ...S.cands.map((c) => cols.map((k) => esc(c[k])).join(","))].join("\n")], { type: "text/csv" });
+    name = "spherex_candidates.csv";
+  }
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  log("info", `Exported ${S.cands.length} candidate(s) as ${name}`);
 }
 function openCandidate(id) {
   const c = S.cands.find((x) => x.id === id); if (!c) return;
@@ -723,11 +767,11 @@ async function saveCandidate() {
   const m = S.measure.result, g = S.result && S.result.grid;
   if (!g) return;
   const body = { ra: m ? m.ra : g.ra, dec: m ? m.dec : g.dec, fov: +$("#fov").value, detectors: [...S.dets].sort().join(","), mode: $("#mathmode").value, ...(m || {}) };
-  const r = await fetch("/api/candidates", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const r = await fetch(apiUrl("/api/candidates"), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   const c = await r.json();
   if (!r.ok) { log("error", `Could not save candidate: ${c.error || r.statusText}`); return; }
   const url = `${location.origin}${location.pathname}?ra=${c.ra}&dec=${c.dec}&fov=${body.fov}`;
-  fetch(`/api/candidates/${c.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status: "unconfirmed" }) });
+  fetch(apiUrl(`/api/candidates/${c.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status: "unconfirmed" }) });
   log("info", `Saved ${c.id} (unconfirmed) at ${sexa(c.ra, c.dec)} — ${url}`);
   $("#save-cand").disabled = true;
   await loadCandidates();
@@ -757,7 +801,8 @@ async function loadBenchmark(key) {
     updateURL();
     log("info", `Loaded pre-computed ${doc.label} (built ${doc.built}) in ${Math.round(performance.now() - t0)} ms, no network. Press Load for live data.`);
   } catch (e) {
-    log("warn", `Pre-computed ${key} unavailable (${e.message}); loading live.`);
+    log("info", `Pre-computed copy of ${key} not available — loading live data from IRSA instead.`);
+    S.bench[key] = undefined;
     load();
   }
 }
@@ -837,6 +882,8 @@ function wire() {
     if ($("#usebench").checked && S.bench[key]) loadBenchmark(key); else load();
   }));
   $("#measure").addEventListener("click", toggleMeasure);
+  $("#cand-csv").addEventListener("click", () => exportCandidates("csv"));
+  $("#cand-json").addEventListener("click", () => exportCandidates("json"));
   $("#save-cand").addEventListener("click", saveCandidate);
   for (const id of ["#ra", "#dec"]) $(id).addEventListener("input", () => { $("#q").value = ""; S.resolvedQ = ""; });
   $("#fov").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); $("#search").requestSubmit(); } });
@@ -879,7 +926,7 @@ function wire() {
       const i = Math.round(y) * g.nx + Math.round(x), a = S.frames[S.idx].chan[0], v = a ? a[i] : NaN;
       $("#hud-cursor").textContent = `${sexa(ra, dec)}\n${fmtDeg(ra)} ${fmtDeg(dec)}  ${Number.isFinite(v) ? v.toFixed(2) + " σ" : ""}`;
     });
-    cv.addEventListener("click", (e) => { if (S.measure.on && S.result && S.frames.length) measureClick(...cursorPix(e)); });
+    cv.addEventListener("click", (e) => { if (S.measure.on && S.result && S.frames.length) measureClick(...cursorPix(e), e.shiftKey); });
     cv.addEventListener("dblclick", (e) => {
       if (!S.result || S.measure.on) return;
       const [ra, dec] = pix2world(S.result.grid, ...cursorPix(e));

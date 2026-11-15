@@ -1,0 +1,226 @@
+"""SPHEREx Time-Domain Viewer — web server.
+
+Run locally:   run_windows.bat  /  ./run_linux_mac.sh   (or: pip install -r requirements.txt && python app.py) → http://localhost:8001
+Production:    gunicorn -w 1 --threads 16 -b 0.0.0.0:8001 app:app   (see Dockerfile)
+"""
+import json
+import os
+import re
+import threading
+import time
+
+from flask import Flask, Response, abort, jsonify, request, send_from_directory
+
+import spherex as sx
+
+app = Flask(__name__, static_folder="static", static_url_path="/static")
+
+
+@app.before_request
+def handle_preflight():
+    if request.method == "OPTIONS":
+        resp = app.make_default_options_response()
+        resp.headers["Access-Control-Allow-Origin"] = "*"
+        resp.headers["Access-Control-Allow-Methods"] = "GET, POST, DELETE, OPTIONS"
+        resp.headers["Access-Control-Allow-Headers"] = "Content-Type, Authorization, X-Requested-With"
+        return resp
+
+
+@app.after_request
+def cors(resp):  # allow embedding / calling the API from other sites
+    resp.headers["Access-Control-Allow-Origin"] = "*"
+    resp.headers["Access-Control-Allow-Methods"] = "GET, POST, DELETE, OPTIONS"
+    resp.headers["Access-Control-Allow-Headers"] = "Content-Type, Authorization, X-Requested-With"
+    return resp
+
+
+@app.get("/")
+def index():
+    return send_from_directory("static", "index.html")
+
+
+def _f(name, default=None):
+    v = request.values.get(name)
+    if v in (None, ""):
+        return default
+    return float(v)
+
+
+@app.route("/api/job", methods=["GET", "POST"])
+def new_job():
+    try:
+        ra, dec = _f("ra"), _f("dec")
+        if ra is None or dec is None:
+            return jsonify(error="ra and dec (degrees) are required"), 400
+        fov = min(max(_f("fov", sx.CFG["default_fov_arcmin"]), 0.5), sx.CFG["max_fov_arcmin"])
+        dets = request.values.get("det", "1,2,3,4,5,6")
+        dets = sorted({int(d) for d in dets.split(",") if d.strip().isdigit() and 1 <= int(d) <= 6}) or [1, 2, 3, 4, 5, 6]
+        group = request.values.get("group", "epoch")
+        if group not in ("epoch", "bin", "exposure"):
+            group = "epoch"
+        per_visit = int(_f("per_visit", sx.CFG.data.get("default_per_visit", 3)))
+        params = dict(ra=round(ra % 360, 6), dec=round(dec, 6), fov=round(fov, 2), detectors=dets, group=group,
+                      bin_days=_f("bin_days", 1.0), tmin=_f("tmin"), tmax=_f("tmax"), per_visit=max(0, per_visit))
+    except ValueError as e:
+        return jsonify(error=str(e)), 400
+    j = sx.submit_job(params)
+    return jsonify(id=j.id, status=j.status)
+
+
+@app.get("/api/job/<jid>")
+def job_status(jid):
+    j = sx.JOBS.get(jid)
+    if not j:
+        return jsonify(error="unknown job"), 404
+    out = dict(id=j.id, status=j.status, message=j.message, total=j.total, done=j.done, failed=j.failed,
+               stats=dict(j.stats))
+    want = request.args.get("result", "1")
+    if j.status == "done" and want == "1":
+        out["result"] = j.result
+    elif want == "partial" and j.status == "running":
+        have = int(request.args.get("have", "0") or 0)
+        part = sx.partial_result(j)
+        if part is not None and j.partial_version > have:
+            out["partial"] = part
+            out["partial_version"] = j.partial_version
+    return jsonify(out)
+
+
+@app.get("/api/resolve")
+def api_resolve():
+    q = request.args.get("q", "")
+    try:
+        return jsonify(sx.resolve(q))
+    except Exception as e:
+        return jsonify(error=f"Could not resolve '{q}': {e}"), 404
+
+
+@app.get("/api/catalog/<name>")
+def api_catalog(name):
+    if name not in sx.CATALOGS:
+        return jsonify(error="unknown catalog"), 404
+    try:
+        return jsonify(sx.cone_catalog(name, _f("ra"), _f("dec"), min(_f("radius", 0.05), 0.4)))
+    except Exception as e:
+        return jsonify(error=str(e)), 502
+
+
+@app.get("/api/collections")
+def api_collections():
+    return jsonify(collections=sx.CFG.discover(force=request.args.get("refresh") == "1"))
+
+
+@app.get("/api/debug/sia")
+def debug_sia():
+    """Shows what IRSA's SIA returns (column names, rows, mapping) — handy when IRSA changes formats."""
+    exps = sx.sia_query(_f("ra", 269.4464), _f("dec", 4.7668))
+    return jsonify(collections=sx.CFG.collections, per_collection=sx.LAST_SIA, n_exposures=len(exps), sample=exps[:3])
+
+
+HIPS_ROOTS = {"irsa": "https://irsa.ipac.caltech.edu/data/hips/"}
+HIPS_TYPES = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".fits": "application/fits", ".webp": "image/webp"}
+
+
+@app.get("/hips/<root>/<path:path>")
+def hips_proxy(root, path):
+    """Serve HiPS sky-map tiles through this server (cached), so the sky map works without CORS or
+    direct access from the browser to the archive."""
+    if root not in HIPS_ROOTS or ".." in path or not re.fullmatch(r"[A-Za-z0-9_./\-]+", path):
+        abort(404)
+    try:
+        data = sx.http_get(HIPS_ROOTS[root] + path, timeout=(8, 30), retries=1, cache=True)
+    except Exception:
+        abort(404)  # missing tiles are normal in HiPS
+    ext = os.path.splitext(path)[1].lower()
+    mime = HIPS_TYPES.get(ext, "text/plain; charset=utf-8")
+    return Response(data, mimetype=mime, headers={"Cache-Control": "public, max-age=604800"})
+
+
+BENCH_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "benchmarks")
+CAND_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "candidates.json")
+CAND_LOCK = threading.Lock()
+
+
+@app.get("/api/benchmarks")
+def list_benchmarks():
+    """Pre-computed targets (built with tools/build_benchmarks.py) — load instantly, no network."""
+    out = {}
+    if os.path.isdir(BENCH_DIR):
+        for fn in os.listdir(BENCH_DIR):
+            if fn.endswith(".json"):
+                st = os.stat(os.path.join(BENCH_DIR, fn))
+                out[fn[:-5]] = dict(size_kb=st.st_size // 1024, built=time.strftime("%Y-%m-%d %H:%M", time.localtime(st.st_mtime)))
+    return jsonify(out)
+
+
+@app.get("/api/benchmark/<key>")
+def get_benchmark(key):
+    if not re.fullmatch(r"[A-Za-z0-9_\-]+", key) or not os.path.exists(os.path.join(BENCH_DIR, key + ".json")):
+        abort(404)
+    return send_from_directory(BENCH_DIR, key + ".json", mimetype="application/json")
+
+
+def _load_cands():
+    try:
+        with open(CAND_FILE) as f:
+            return json.load(f)
+    except (FileNotFoundError, ValueError):
+        return []
+
+
+def _save_cands(c):
+    os.makedirs(os.path.dirname(CAND_FILE), exist_ok=True)
+    tmp = CAND_FILE + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(c, f, indent=1)
+    os.replace(tmp, CAND_FILE)
+
+
+@app.route("/api/candidates", methods=["GET", "POST"])
+def candidates():
+    """User-found moving-object candidates (unconfirmed), stored in data/candidates.json."""
+    with CAND_LOCK:
+        cands = _load_cands()
+        if request.method == "GET":
+            return jsonify(cands)
+        d = request.get_json(force=True, silent=True) or {}
+        try:
+            ra, dec = float(d["ra"]) % 360, float(d["dec"])
+        except (KeyError, TypeError, ValueError):
+            return jsonify(error="ra and dec required"), 400
+        n = 1 + max([int(c["id"].split("-")[1]) for c in cands if c.get("id", "").startswith("PX-")] or [0])
+        keep = ("fov", "rate_arcsec_yr", "pmra_mas_yr", "pmdec_mas_yr", "pa_deg", "sep_arcsec", "dt_yr", "date1", "date2", "detectors", "mode", "url", "notes")
+        c = dict(id=f"PX-{n:03d}", status="unconfirmed", created=time.strftime("%Y-%m-%d %H:%M"), ra=round(ra, 6), dec=round(dec, 6),
+                 **{k: d.get(k) for k in keep if k in d})
+        cands.append(c)
+        _save_cands(cands)
+        return jsonify(c)
+
+
+@app.route("/api/candidates/<cid>", methods=["PATCH", "DELETE"])
+def candidate(cid):
+    with CAND_LOCK:
+        cands = _load_cands()
+        c = next((x for x in cands if x["id"] == cid), None)
+        if not c:
+            abort(404)
+        if request.method == "DELETE":
+            cands.remove(c)
+        else:
+            d = request.get_json(force=True, silent=True) or {}
+            for k in ("notes", "status"):
+                if k in d:
+                    c[k] = str(d[k])[:2000]
+        _save_cands(cands)
+        return jsonify(ok=True)
+
+
+@app.get("/api/health")
+def health():
+    return jsonify(ok=True, collections=sx.CFG.collections)
+
+
+if __name__ == "__main__":
+    port = int(os.environ.get("PORT", 8001))  # 8001: port 8000 is often taken on Windows
+    print(f"SPHEREx Time-Domain Viewer → http://localhost:{port}")
+    app.run(host="0.0.0.0", port=port, threaded=True)
