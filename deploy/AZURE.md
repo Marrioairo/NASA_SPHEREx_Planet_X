@@ -38,7 +38,11 @@ cd ~/spherexview && .venv/bin/python tools/build_benchmarks.py
 ## 4. How teammates use it
 
 * **Directly (recommended):** open http://52.246.252.154:8001 — nothing to install.
-* **Local page, Azure server:** run the viewer locally and open
+* **Local page, Azure server, nothing installed:** double-click `run_frontend_azure.bat` (Windows; needs only
+  Python) — it serves `static/` on http://localhost:8002 and points it at the Azure server. Same thing by hand:
+  `python -m http.server 8002 --directory static` → http://localhost:8002/index.html?api=http://52.246.252.154:8001
+  (`npx serve static` works too). Or set `window._API_BASE_` in `static/config.js`.
+* **Local page, Azure server, full local install:** run the viewer locally and open
   `http://localhost:8001/?api=http://52.246.252.154:8001` once; the page remembers it.
   `?api=` (empty) goes back to the local server.
 * **Saving candidates on the public server:** in the browser console, once:

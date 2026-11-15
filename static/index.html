@@ -6,15 +6,17 @@
 <title>SPHEREx Time-Domain Viewer</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="style.css">
 <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
-<script type="module">import A from "/static/vendor/aladin.js"; window.A = A;</script>
+<script type="module">import A from "./vendor/aladin.js"; window.A = A;</script>
 </head>
 <body>
 <header class="top">
   <div class="brand">
     <svg viewBox="0 0 32 32" width="28" height="28" aria-hidden="true"><circle cx="16" cy="16" r="13" fill="none" stroke="currentColor" stroke-width="2"/><ellipse cx="16" cy="16" rx="13" ry="5" fill="none" stroke="currentColor" stroke-width="1.4" transform="rotate(-25 16 16)"/><circle cx="23" cy="10" r="2.4" fill="#ff8a3d"/></svg>
     <div><h1>SPHEREx Time-Domain Viewer</h1><p>Blink the infrared sky · 102 bands · 0.75–5 µm</p></div>
+    <button type="button" id="tour-btn" class="tour-btn" title="Guided tour / Recorrido guiado">? Tour</button>
+    <select id="lang" class="lang-sel" aria-label="Language" data-noi18n></select>
   </div>
   <form id="search" class="search" autocomplete="off" novalidate>
     <input id="q" placeholder="Object name or coordinates — e.g. Barnard's star, 08h55m10.83s -07d14m42.5s, 269.45 4.69" aria-label="Object or coordinates">
@@ -37,51 +39,76 @@
   <button data-preset="wise0855">WISE 0855−0714</button>
   <button data-preset="rwaur">RW Aurigae</button>
   <button data-preset="rdra">R Draconis</button>
-  <span id="cand-presets"></span>
+  <span id="cand-presets" data-noi18n></span>
   <label class="pm" title="Load the pre-computed copy of a test target from data/benchmarks (instant, no network) when one exists"><input type="checkbox" id="usebench" checked> use pre-computed</label>
   <label class="pm2" title="Shift the field centre to where the object is in 2025 using its catalogued proper motion"><input type="checkbox" id="usepm" checked> follow proper motion</label>
 </nav>
 
-<div id="progress" class="progress" hidden><div class="bar"><i></i></div><span id="progress-text"></span></div>
+<div id="progress" class="progress" hidden><div class="bar"><i></i></div><span id="progress-text" data-noi18n></span></div>
 
 <main class="layout">
   <section class="viewer">
     <div class="stages" id="stages">
       <div class="stage" id="stage">
         <canvas id="view" width="640" height="640"></canvas>
-        <div class="hud tl" id="hud-frame">No data loaded</div>
-        <div class="hud tr" id="hud-mode"></div>
-        <div class="hud bl" id="hud-cursor"></div>
+        <div class="hud tl" id="hud-frame" data-noi18n>No data loaded</div>
+        <div class="hud tr" id="hud-mode" data-noi18n></div>
+        <div class="hud bl" id="hud-cursor" data-noi18n></div>
         <div class="hud br compass">N↑ E←</div>
-        <div class="empty" id="empty">
+        <div class="empty" id="empty" data-noi18n>
           <h2>Spot what moves.</h2>
           <p>Enter a target and press <b>Load</b>. SPHEREx images of that patch of sky are fetched from NASA/IPAC IRSA, aligned north-up, stacked per survey visit and played as a blink animation.</p>
         </div>
       </div>
       <div class="stage" id="stage-rgb">
         <canvas id="view-rgb" width="640" height="640"></canvas>
-        <div class="hud tl" id="hud-rgb"></div>
+        <div class="hud tl" id="hud-rgb" data-noi18n></div>
         <div class="hud br legend" title="R = D5+D6 3.8–5 µm · G = D3+D4 1.6–3.8 µm · B = D1+D2 0.75–1.6 µm"><b style="color:#ff6b6b">R</b> D5+6 <b style="color:#4fd18b">G</b> D3+4 <b style="color:#5cc8ff">B</b> D1+2</div>
       </div>
     </div>
-    <div class="hud-measure" id="hud-measure" hidden></div>
+    <div class="hud-measure" id="hud-measure" data-noi18n hidden></div>
 
     <div class="transport">
       <button id="prev" title="Previous frame (←)">⏮</button>
       <button id="play" class="primary" title="Play / pause (space)">▶</button>
       <button id="next" title="Next frame (→)">⏭</button>
       <input id="slider" type="range" min="0" max="0" value="0" aria-label="Frame">
-      <label>Speed <input id="speed" type="range" min="1" max="12" value="3"> <output id="speed-out">3 fps</output></label>
+      <label>Speed <input id="speed" type="range" min="1" max="12" value="3"> <output id="speed-out" data-noi18n>3 fps</output></label>
       <button id="measure" title="Measure motion: click the object in one frame, step to another frame, click it again">📏 Measure</button>
+      <button id="probe" title="Click any star in the field to get its own spectrum and light curve">🎯 Probe</button>
+      <button id="find-movers" title="Automatically find objects that move between visits and check them against Gaia DR3">🔍 Find movers</button>
+      <button id="export-btn" title="Save the animation as a GIF or a video">🎞 Export</button>
       <label title="Move the click to the star's light centroid (≤ 1.5 px). Shift+click places a point exactly."><input type="checkbox" id="snap" checked> snap</label>
       <button id="save-cand" title="Save the measured object (or the field centre) as your own unconfirmed candidate PX-###" disabled>★ Save candidate</button>
+    </div>
+
+    <div class="movers-panel" id="movers-panel" hidden>
+      <div class="row"><b>🔍 Find movers</b><span class="note" id="mv-status" data-noi18n></span><button type="button" id="mv-close" class="mv-close">✕</button></div>
+      <div class="tablewrap"><table id="mv-table"><thead><tr><th>#</th><th>RA / Dec</th><th>μ</th><th>PA</th><th>S/N</th><th>Visits</th><th>Gaia DR3</th><th></th></tr></thead><tbody data-noi18n></tbody></table></div>
+      <p class="note">Pink = no Gaia DR3 counterpart (worth a look) · green = known Gaia mover · yellow = Gaia motion differs · grey = Gaia says static (likely spurious). Candidates are suggestions: check them with 📏 Measure, the flags and several visits.</p>
+    </div>
+    <div class="export-panel" id="export-panel" hidden>
+      <label>Format <select id="ex-format"><option value="gif">Animated GIF</option><option value="video">Video (MP4 / WebM)</option></select></label>
+      <label>Content <select id="ex-what"><option value="both">Both stages</option><option value="mono">Blink plate</option><option value="rgb">False colour</option></select></label>
+      <label>Size <select id="ex-size"><option value="360">360 px</option><option value="480" selected>480 px</option><option value="720">720 px</option></select></label>
+      <label><input type="checkbox" id="ex-ov" checked> overlays</label>
+      <button id="ex-go" class="primary">Create file</button>
+      <span class="note" id="ex-status">Uses the current frames, image math, stretch, dates and speed.</span>
     </div>
 
     <div class="controls">
       <fieldset>
         <legend>Bands (detector arrays)</legend>
-        <div class="dets" id="dets"></div>
+        <div class="dets" id="dets" data-noi18n></div>
         <label title="Faster: on the next Load only the checked arrays are downloaded (e.g. D5+D6 for brown dwarfs)"><input type="checkbox" id="dl-dets"> download only checked arrays on Load</label>
+        <label title="Use only the spectral channels inside a wavelength range (SPHEREx has 102 channels, 17 per array)"><input type="checkbox" id="fine-on"> Fine wavelength (102 channels)</label>
+        <small class="note" id="fine-unavail" hidden>Fine wavelength needs a smaller field of view.</small>
+        <div class="fine-box" id="fine-box" hidden>
+          <label>λ min <input id="lam-lo" type="range" min="0" max="1000" step="1"> <output id="lam-lo-out" data-noi18n></output></label>
+          <label>λ max <input id="lam-hi" type="range" min="0" max="1000" step="1"> <output id="lam-hi-out" data-noi18n></output></label>
+          <div class="lam-presets" id="lam-presets"></div>
+          <small class="note" id="fine-note" data-noi18n></small>
+        </div>
         <label>Display <select id="colormode">
           <option value="dual">Dual — blink plate + false colour</option>
           <option value="mono">Mono — stack selected arrays</option>
@@ -89,7 +116,7 @@
         </select></label>
       </fieldset>
       <fieldset>
-        <legend>Image math</legend>
+        <legend id="lg-math">Image math</legend>
         <label>Mode <select id="mathmode">
           <option value="blink">Blink (plain frames)</option>
           <option value="diff-median">Subtract median of all frames</option>
@@ -111,12 +138,12 @@
         <label>From <input id="date-from" type="date"></label>
         <label>To <input id="date-to" type="date"></label>
         <div class="datebtns"><button type="button" data-range="all">All</button><button type="button" data-range="first">First visit</button><button type="button" data-range="last">Last visit</button><button type="button" data-range="year">Last 12 months</button></div>
-        <div class="epochs" id="epochs"></div>
+        <div class="epochs" id="epochs" data-noi18n></div>
         <label title="When ticked, the next Load only downloads exposures inside From–To (faster for big fields)"><input type="checkbox" id="date-dl"> only download this range on Load</label>
-        <small class="note" id="date-note"></small>
+        <small class="note" id="date-note" data-noi18n></small>
       </fieldset>
       <fieldset>
-        <legend>Overlays</legend>
+        <legend id="lg-ov">Overlays</legend>
         <label><input type="checkbox" id="ov-cross" checked> target</label>
         <label><input type="checkbox" id="ov-gaia"> Gaia DR3 <small>(moved to frame date)</small></label>
         <label><input type="checkbox" id="ov-catwise"> CatWISE2020</label>
@@ -140,20 +167,24 @@
       <button class="tab" data-tab="log">Log <span id="log-badge" class="badge" hidden></span></button>
     </div>
     <div class="panel active" id="tab-spectrum">
+      <p class="note subject" id="sp-subject" data-noi18n></p>
       <div class="row"><label><input type="checkbox" id="sp-bin" checked> binned (R≈40)</label>
         <label><input type="checkbox" id="sp-log"> log flux</label>
         <label>colour by <select id="sp-color"><option value="epoch">visit</option><option value="detector">array</option></select></label></div>
       <div id="spec-plot" class="plot"></div>
+      <p class="note warnnote" id="sp-note" data-noi18n></p>
       <p class="note">Aperture photometry (r = 2 px, local-background annulus) at the target in every exposure. SPHEREx's linear-variable filters give each exposure a different wavelength, so all exposures together form a spectrum built on the fly.</p>
     </div>
     <div class="panel" id="tab-lightcurve">
+      <p class="note subject" id="lc-subject" data-noi18n></p>
       <div class="row"><label><input type="checkbox" id="lc-norm" checked> divide by mean spectrum</label></div>
       <div id="lc-plot" class="plot"></div>
+      <p class="note warnnote" id="lc-note" data-noi18n></p>
       <p class="note">Normalised mode divides each measurement by the median spectrum at its wavelength, so brightness changes in time stand out from spectral shape — useful for variables such as RW Aur and R Dra.</p>
     </div>
     <div class="panel" id="tab-exposures">
-      <div class="row"><label><input type="checkbox" id="ex-flagged"> only flagged at target</label><span id="ex-summary"></span></div>
-      <div class="tablewrap"><table id="ex-table"><thead><tr><th>Date (UTC)</th><th>Array</th><th>λ µm</th><th>Flux µJy</th><th>Flags at target</th><th>FITS</th></tr></thead><tbody></tbody></table></div>
+      <div class="row"><label><input type="checkbox" id="ex-flagged"> only flagged at target</label><span id="ex-summary" data-noi18n></span></div>
+      <div class="tablewrap"><table id="ex-table"><thead><tr><th>Date (UTC)</th><th>Array</th><th>λ µm</th><th>Flux µJy</th><th>Flags at target</th><th>FITS</th></tr></thead><tbody data-noi18n></tbody></table></div>
     </div>
     <div class="panel" id="tab-sky">
       <div class="row"><label>Survey <select id="hips">
@@ -179,26 +210,43 @@
       <h3>URL parameters</h3>
       <p class="note mono">?ra=133.795&amp;dec=-7.245&amp;fov=4&amp;det=1,2,3,4,5,6&amp;group=epoch&amp;mode=diff-median&amp;color=mono&amp;fps=3&amp;embed=1 &nbsp;or&nbsp; ?q=R+Draconis</p>
       <h3>Data</h3>
-      <p class="note" id="data-info"></p>
+      <p class="note" id="data-info" data-noi18n></p>
     </div>
     <div class="panel" id="tab-candidates">
-      <p class="note">Objects <b>you</b> flagged with 📏 Measure → ★ Save candidate. They are unconfirmed until checked: make sure the object is in several visits and arrays, is not a Gaia/WISE star with known proper motion, and has no FLAGS (ghost, streak, persistence…) at its position. Saved on the server in <span class="mono">data/candidates.json</span>.</p>
+      <p class="note" data-i18n-html="candnote">Objects <b>you</b> flagged with 📏 Measure → ★ Save candidate. They are unconfirmed until checked: make sure the object is in several visits and arrays, is not a Gaia/WISE star with known proper motion, and has no FLAGS (ghost, streak, persistence…) at its position. Saved on the server in <span class="mono">data/candidates.json</span>.</p>
       <div class="row"><button id="cand-csv">Export CSV</button><button id="cand-json">Export JSON</button></div>
-      <div id="cand-list" class="cands"></div>
+      <div id="cand-list" data-noi18n class="cands"></div>
     </div>
     <div class="panel" id="tab-log">
       <div class="row"><button id="log-copy">Copy log</button><button id="log-clear">Clear</button>
         <span class="note">Errors and warnings from the archive, catalogues and the page. Nothing here stops the viewer unless it says so.</span></div>
-      <ul id="log-list" class="log"></ul>
+      <ul id="log-list" data-noi18n class="log"></ul>
     </div>
   </aside>
 </main>
 
-<footer>
+<footer data-i18n-html="footer">
   Data: SPHEREx via <a href="https://irsa.ipac.caltech.edu/Missions/spherex.html">NASA/IPAC Infrared Science Archive</a> ·
   Gaia DR3 (ESA), AllWISE &amp; CatWISE2020 via <a href="https://vizier.cds.unistra.fr/">VizieR</a> · Sky context by <a href="https://aladin.cds.unistra.fr/">Aladin Lite</a> (CDS) ·
   Inspired by <a href="http://byw.tools/wiseview">WiseView</a>. Not an official NASA product.
 </footer>
-<script src="/static/app.js"></script>
+<div id="tour" class="tour" hidden>
+  <div class="tour-hole" id="tour-hole"></div>
+  <div class="tour-card" id="tour-card" role="dialog" aria-modal="true" aria-labelledby="tour-title">
+    <div class="tour-top"><span id="tour-step"></span><button type="button" id="tour-lang" class="tour-lang"></button></div>
+    <h3 id="tour-title"></h3>
+    <p id="tour-text"></p>
+    <div class="tour-nav">
+      <button type="button" id="tour-skip" class="tour-skip"></button>
+      <span class="tour-dots" id="tour-dots"></span>
+      <button type="button" id="tour-back"></button>
+      <button type="button" id="tour-next" class="primary"></button>
+    </div>
+  </div>
+</div>
+<script src="i18n.js"></script>
+<script src="movers.js"></script>
+<script src="config.js"></script>
+<script src="app.js"></script>
 </body>
 </html>

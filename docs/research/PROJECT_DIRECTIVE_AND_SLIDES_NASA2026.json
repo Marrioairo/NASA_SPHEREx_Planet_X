@@ -1,0 +1,120 @@
+{
+  "project_metadata": {
+    "challenge_name": "Planet X and SPHEREx",
+    "event": "NASA Space Apps Challenge 2026",
+    "team_name": "krishna X space",
+    "lead_developer": "Carlos & Team",
+    "difficulty": "ADVANCED",
+    "categories": [
+      "Astrophysics",
+      "Planets & Moons",
+      "Software & Cloud Architecture"
+    ],
+    "target_global_awards": [
+      "Best Use of Data",
+      "Best Use of Science",
+      "Galactic Impact"
+    ],
+    "public_live_url": "http://52.246.252.154:8001",
+    "github_repository": "https://github.com/Marrioairo/NASA_SPHEREx_Planet_X"
+  },
+  "executive_summary": "SPHEREx Planet X Explorer is an observatory-grade citizen science web platform that transforms NASA SPHEREx all-sky spectroscopic survey data (>1 billion objects across 102 infrared bands) into an interactive discovery tool. Combining a Clyde Tombaugh digital blink comparator, deep false-color thermal infrared coadds, sub-pixel astrometric proper motion measurement, and full 102-band SED extraction, the platform empowers anyone to detect trans-Neptunian objects (TNOs), ultra-cold brown dwarfs, and the hypothetical Planet X.",
+  "scientific_and_technical_pillars": {
+    "astrometric_engine": "WCS tangential reprojection, spatial 0.01 deg snapping, and background-subtracted circular aperture photometry (r=2 px).",
+    "spectral_coverage": "Continuous 0.75 to 5.0 µm coverage across 6 Linear Variable Filters (LVF1 to LVF6) spanning all 102 SPHEREx spectral channels.",
+    "dual_stage_visual_fusion": "Upper stage: Inverted greyscale continuous cross-fade blink (~500 ms/frame) for optimal ocular retinal persistence. Lower stage: Deep false-color thermal infrared coadd (D5+D6 Red, D3+D4 Green, D1+D2 Blue).",
+    "citizen_science_ruler": "Two-click astrometric measurement tool calculating angular separation (arcsec), annual proper motion (mas/yr), and position angle (deg), with one-click candidate registration (PX-###).",
+    "cloud_scalability": "Containerized Gunicorn service on Microsoft Azure VM (vm-NASA-web), spatial cache buckets reducing IRSA bandwidth by 95%, and <50 ms pre-computed benchmark response time."
+  },
+  "official_slides_deck_structure": {
+    "guidelines": "Strict adherence to NASA Space Apps 2026 rules: Exactly 7 slides, written in English, high visual impact, scientific credibility, and rubric alignment (Impact, Creativity, Validity, Relevance, Presentation).",
+    "slides": [
+      {
+        "slide_number": 1,
+        "slide_title": "SPHEREx Planet X Explorer",
+        "subtitle": "Discovering Moving Worlds Through 102 Infrared Bands",
+        "key_visuals": "Dark Observatory UI screenshot showing the dual-stage viewer, team logo (krishna X space), NASA Space Apps Challenge badge, and live URL (http://52.246.252.154:8001).",
+        "talking_points": [
+          "Team: krishna X space.",
+          "Challenge: Planet X and SPHEREx.",
+          "Mission: Democratizing all-sky time-domain infrared astrophysics to locate Planet X and cold solar system outliers."
+        ]
+      },
+      {
+        "slide_number": 2,
+        "slide_title": "The Challenge: The Billion-Source Data Tsunami",
+        "subtitle": "Terabytes of Cosmic Data Requiring Human Acuity + AI",
+        "key_visuals": "Diagram of SPHEREx 6-month all-sky survey cadence, 102 continuous bands, and the difficulty of spotting faint, moving targets among billions of stationary background stars.",
+        "talking_points": [
+          "NASA's SPHEREx mission maps the entire sky every 6 months across 102 near-infrared bands (0.75–5.0 µm).",
+          "No single algorithm or astronomer can manually comb through billions of data points.",
+          "Hypothetical Planet X, TNOs, and ultra-cold brown dwarfs (T < 300 K) reveal themselves only through subtle angular shifts across epochs."
+        ]
+      },
+      {
+        "slide_number": 3,
+        "slide_title": "Our Innovation: Dual-Stage Visual Fusion",
+        "subtitle": "Clyde Tombaugh's Blink Method Reborn in Deep Infrared",
+        "key_visuals": "Side-by-side or stacked view: Top canvas showing high-contrast inverted greyscale blink animation; bottom canvas showing deep false-color thermal coadd (RGB composite).",
+        "talking_points": [
+          "Why single-frame toggles fail: The human eye requires continuous cross-fade (~500 ms/frame) to trigger retinal motion persistence.",
+          "Upper Stage: Negative-plate inverted greyscale highlights moving transients against stationary stars.",
+          "Lower Stage: Deep false-color infrared coadd (Red: 3.8–5.0 µm, Green: 1.6–3.8 µm, Blue: 0.75–1.6 µm) instantly separates cold thermal bodies from hot stellar background."
+        ]
+      },
+      {
+        "slide_number": 4,
+        "slide_title": "Full 102-Band Continuous SED Photometry",
+        "subtitle": "From Pixels to Physical Characterization in Real Time",
+        "key_visuals": "Interactive Plotly.js Spectral Energy Distribution (SED) chart showing 102 photometric points with error bars and binned median spectrum, alongside the temporal light curve.",
+        "talking_points": [
+          "Every pixel in SPHEREx is a spectrum: Circular aperture photometry (r=2 px) with local background annulus subtraction.",
+          "Distinguishes cold brown dwarfs (methane and water ice absorption in LVF3/LVF5) from background galaxies.",
+          "Real-time light curve tracking across all survey visits to detect photometric variability."
+        ]
+      },
+      {
+        "slide_number": 5,
+        "slide_title": "Citizen Science in Action: Astrometric Ruler",
+        "subtitle": "Two Clicks to Validate Motion and Log Candidates",
+        "key_visuals": "Screenshot of the 📏 Measure tool in action: Sub-pixel centroid snapping, HUD overlay showing angular separation, rate (mas/yr), position angle, and Candidate Management card (PX-001).",
+        "talking_points": [
+          "Sub-pixel centroiding automatically snaps to the target's light peak with background annulus subtraction.",
+          "Computes exact proper motion vectors: Δα cos(δ), Δδ, and annual motion rate μ.",
+          "Empowers citizen scientists to save, annotate, and export unconfirmed candidates (PX-###) in CSV and JSON formats."
+        ]
+      },
+      {
+        "slide_number": 6,
+        "slide_title": "Scalable Zero-Bottleneck Cloud Architecture",
+        "subtitle": "Built for Global Traffic & High-Cadence Reprojection",
+        "key_visuals": "Architecture diagram: User Browser -> Microsoft Azure VM (vm-NASA-web) -> Gunicorn multi-threaded engine -> WCS Cutout Snapping Cache (0.01°) -> NASA/IPAC IRSA SIAv2.",
+        "talking_points": [
+          "Solves the data loading bottleneck: 0.01° spatial grid snapping and FOV buckets ensure 100% cache hit on zooms/pans, cutting IRSA data transfer by 95%.",
+          "Failover multi-mirror catalog queries (ESA Gaia TAP, VizieR, IRSA).",
+          "Production deployment running live 24/7 on Microsoft Azure with sub-50ms local benchmark response time."
+        ]
+      },
+      {
+        "slide_number": 7,
+        "slide_title": "Scientific Impact & Open Access",
+        "subtitle": "Turning Cosmic Terabytes into Planetary Discoveries",
+        "key_visuals": "Live link QR code, benchmark test suite passing 100% (WISE 0855, Barnard, Planet X candidate PX-001), scientific citations (Batygin & Brown 2016, Luhman 2014, SPHEREx IPAC), and open source GitHub repo.",
+        "talking_points": [
+          "100% Open Source and fully verified against synthetic E2E astrometric benchmarks.",
+          "Directly aligns with NASA's Open Science Initiative and the Backyard Worlds legacy.",
+          "Try it live right now: http://52.246.252.154:8001"
+        ]
+      }
+    ]
+  },
+  "presentation_tips_for_team": {
+    "rubric_scoring_tips": {
+      "impact": "Emphasize that SPHEREx's 1 billion objects cannot be analyzed without citizen science, making this tool a genuine planetary discovery engine.",
+      "creativity": "Highlight the dual-stage split screen (Tombaugh blink + thermal infrared coadd) as a unique innovation not seen in standard astronomical viewers.",
+      "validity": "Showcase the mathematical rigor: WCS reprojection, 102-band aperture photometry, Gaia DR3 proper motion propagation, and sub-pixel snapping.",
+      "relevance": "Mention direct integration with official NASA/IPAC IRSA SIAv2 services and calibration benchmarks.",
+      "presentation": "Use high-contrast screenshots of the Dark Observatory UI, clean typography, and zero clutter."
+    }
+  }
+}

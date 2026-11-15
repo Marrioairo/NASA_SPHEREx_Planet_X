@@ -22,7 +22,7 @@ for visit, mjd0 in enumerate([60800.0, 60985.0, 61170.0]):
     for k in range(4):
         for det in range(1, 7):
             lo, hi = BANDS[det]
-            wl = lo + (hi - lo) * (k + 0.5) / 4
+            wl = lo * (hi / lo) ** ((k * 4 + visit + 0.5) / 17)  # different channels in each visit, like the real survey
             EXPOSURES.append(dict(obs_id=f"v{visit}k{k}D{det}", mjd=mjd0 + k * 1.3 + det * 1e-4, det=det, wl=wl,
                                   rot=rng.uniform(0, 360)))
 
@@ -40,7 +40,7 @@ def sia_votable():
     ])
     t.create_arrays(len(EXPOSURES))
     for i, e in enumerate(EXPOSURES):
-        lo, hi = BANDS[e["det"]]
+        lo, hi = e["wl"] * 0.995, e["wl"] * 1.005  # per-exposure wavelength at the target (linear-variable filter)
         t.array[i] = (e["obs_id"], f"https://irsa.ipac.caltech.edu/ibe/data/spherex/fake/{e['obs_id']}.fits", "image",
                       e["mjd"], e["mjd"] + 0.001, lo * 1e-6, hi * 1e-6)
     b = io.BytesIO(); vot.to_xml(b); return b.getvalue()

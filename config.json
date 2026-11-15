@@ -1,0 +1,30 @@
+{
+  "_comment": "Edit this file to add new SPHEREx data releases. Collections are queried in priority order; duplicates of the same exposure from lower-priority collections are dropped. With auto_discover=true, any new IRSA SIA collection whose name contains 'spherex' is appended automatically at start-up (and every discover_interval_hours).",
+  "collections": ["spherex_dr1", "spherex_dr1_deep", "spherex_qr3", "spherex_qr3_deep"],
+  "auto_discover": true,
+  "discover_interval_hours": 12,
+  "exclude_collections": [],
+  "sia_url": "https://irsa.ipac.caltech.edu/SIA",
+  "irsa_base": "https://irsa.ipac.caltech.edu",
+  "pixel_scale_arcsec": 6.15,
+  "default_fov_arcmin": 4.0,
+  "max_fov_arcmin": 30.0,
+  "max_exposures": 600,
+  "download_workers": 12,
+  "max_concurrent_per_host": 8,
+  "max_channel_payload_mb": 40,
+  "sia_cache_hours": 3,
+  "default_per_visit": 3,
+  "cache_dir": "cache",
+  "cache_max_gb": 5,
+  "epoch_gap_days": 30,
+  "bad_flag_bits": [0, 1, 2, 6, 9, 10, 11, 15, 19, 25, 26, 27],
+  "detectors": {
+    "1": {"min_um": 0.75, "max_um": 1.09, "R": 39},
+    "2": {"min_um": 1.10, "max_um": 1.62, "R": 41},
+    "3": {"min_um": 1.63, "max_um": 2.41, "R": 41},
+    "4": {"min_um": 2.42, "max_um": 3.82, "R": 35},
+    "5": {"min_um": 3.83, "max_um": 4.41, "R": 112},
+    "6": {"min_um": 4.42, "max_um": 5.00, "R": 128}
+  }
+}

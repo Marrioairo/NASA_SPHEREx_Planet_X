@@ -21,19 +21,21 @@ let PRESETS = {
 const S = {
   result: null, epochs: [], frames: [], idx: 0, playing: false, timer: null,
   dets: new Set([1, 2, 3, 4, 5, 6]), cats: {}, autoplay: true, epochOff: new Set(), views: null, bench: {}, cands: [],
-  measure: { on: false, pts: [], result: null }, stretch: null, aladin: null, job: null,
+  measure: { on: false, pts: [], result: null },
+  fine: { on: false, lo: 4.4, hi: 4.8 }, stretch: null, aladin: null, job: null,
 };
 
 // ------------------------------------------------------------------ server location
 // The page normally talks to the server that served it. To use another server (e.g. the team's Azure VM)
 // open the page with ?api=http://<host>:8001 once (remembered), or ?api= (empty) to go back to local.
+// A team default can be set in static/config.js (window._API_BASE_); ?api= and the remembered value win over it.
 const API_BASE = (() => {
   const q = new URLSearchParams(location.search);
   let v = "";
   try {
     if (q.has("api")) { v = q.get("api").trim(); if (v) localStorage.setItem("SPHEREx_API_BASE", v); else localStorage.removeItem("SPHEREx_API_BASE"); }
-    else v = localStorage.getItem("SPHEREx_API_BASE") || "";
-  } catch { v = q.get("api") || ""; }
+    else v = localStorage.getItem("SPHEREx_API_BASE") || window._API_BASE_ || "";
+  } catch { v = q.get("api") || window._API_BASE_ || ""; }
   return v.replace(/\/+$/, "");
 })();
 function apiURL(path) { return (path.startsWith("/api/") || path.startsWith("/hips/")) ? API_BASE + path : path; }
@@ -41,6 +43,52 @@ function writeHeaders() {
   const h = { "Content-Type": "application/json" };
   try { const t = localStorage.getItem("SPHEREx_TOKEN"); if (t) h["X-Spherex-Token"] = t; } catch { /* no storage */ }
   return h;
+}
+
+// ------------------------------------------------------------------ languages (static/i18n.js)
+const LANG = (() => {
+  const q = new URLSearchParams(location.search).get("lang");
+  let v = q;
+  try { if (q) localStorage.setItem("SPHEREx_LANG", q); else v = localStorage.getItem("SPHEREx_LANG"); } catch { /* no storage */ }
+  v = (v || navigator.language || "en").slice(0, 2).toLowerCase();
+  return { cur: (window.LANGS || {})[v] ? v : "en" };
+})();
+function t(key, vars) {
+  const D = (window.I18N_DYN || {});
+  let s = (D[LANG.cur] && D[LANG.cur][key]) ?? (D.en && D.en[key]) ?? key;
+  if (vars) s = s.replace(/\{(\w+)\}/g, (_, k) => (vars[k] ?? ""));
+  return s;
+}
+const I18N_TEXT = [], I18N_ATTRS = [], I18N_HTML = [];
+function i18nCollect() {
+  // remember every English text node / attribute once; skip dynamic areas (data-noi18n)
+  const skip = (el) => el.closest && el.closest("[data-noi18n],[data-i18n-html],script,style,#tour");
+  const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let n = w.nextNode(); n; n = w.nextNode()) {
+    if (n.__i18n || !n.nodeValue.trim() || skip(n.parentElement)) continue;
+    const m = n.nodeValue.match(/^(\s*)([\s\S]*?)(\s*)$/);
+    n.__i18n = true; I18N_TEXT.push({ n, pre: m[1], t: m[2], post: m[3] });
+  }
+  for (const el of document.querySelectorAll("[placeholder],[title]")) {
+    if (el.__i18nA || (el.closest && el.closest("[data-noi18n],#tour"))) continue;
+    el.__i18nA = true;
+    for (const a of ["placeholder", "title"]) if (el.getAttribute(a)) I18N_ATTRS.push({ el, a, t: el.getAttribute(a) });
+  }
+  for (const el of document.querySelectorAll("[data-i18n-html]")) if (!el.__i18nH) { el.__i18nH = true; I18N_HTML.push({ el, k: el.dataset.i18nHtml, h: el.innerHTML }); }
+}
+function applyLang(lang) {
+  LANG.cur = (window.LANGS || {})[lang] ? lang : "en";
+  try { localStorage.setItem("SPHEREx_LANG", LANG.cur); } catch { /* no storage */ }
+  document.documentElement.lang = LANG.cur;
+  const D = (window.I18N_STATIC || {})[LANG.cur] || {};
+  for (const x of I18N_TEXT) x.n.nodeValue = x.pre + (D[x.t] ?? x.t) + x.post;
+  for (const x of I18N_ATTRS) x.el.setAttribute(x.a, D[`@${x.a}:${x.t}`] ?? D[x.t] ?? x.t);
+  for (const x of I18N_HTML) x.el.innerHTML = D[`@html:${x.k}`] ?? x.h;
+  if ($("#lang")) $("#lang").value = LANG.cur;
+  renderEmpty();
+  if (S.result) { render(); drawSpectrum(); drawLightcurve(); updateDateNote(); updateFineNote(); }
+  renderSubject();
+  if (TOUR && !$("#tour").hidden) tourShow(TOUR.i);
 }
 
 // ------------------------------------------------------------------ utilities
@@ -144,9 +192,16 @@ function renderLog() {
   // set text safely (messages can contain server text)
   [...list.querySelectorAll("li span")].forEach((el, i) => { const e = LOG.entries[LOG.entries.length - 1 - i]; if (e) el.textContent = e.msg + (e.count > 1 ? `  (×${e.count})` : ""); });
 }
-function failView(title, msg) {
+function failView(titleKey, msgKey) {
+  S.emptyKeys = [titleKey, msgKey];
   $("#empty").hidden = false;
-  $("#empty").innerHTML = `<h2>${title}</h2><p>${msg}</p>`;
+  renderEmpty();
+}
+function renderEmpty() {
+  const el = $("#empty"); if (!el) return;
+  if (S.emptyKeys) { el.innerHTML = `<h2>${t(S.emptyKeys[0])}</h2><p>${t(S.emptyKeys[1])}</p>`; return; }
+  const D = (window.I18N_STATIC || {})[LANG.cur] || {};
+  el.innerHTML = D["@html:empty"] || S.emptyIntro || el.innerHTML;
 }
 
 // ------------------------------------------------------------------ loading data
@@ -203,12 +258,12 @@ async function load() {
     if (!full.result.frames.length) {
       $("#empty").hidden = false;
       log("warn", full.message);
-      failView("No SPHEREx coverage yet", "No images overlap this position in the configured data releases. New data arrive weekly — try again later, or another target.");
+      failView("noCov", "noCovText");
     }
   } catch (e) {
     setProgress(false);
     log("error", `Loading RA ${ra}, Dec ${dec} failed: ${e.message}`);
-    if (!S.result) failView("Couldn't load data", "Something went wrong while fetching SPHEREx images. Details are in the <b>Log</b> tab.");
+    if (!S.result) failView("loadFail", "loadFailText");
   }
 }
 
@@ -225,9 +280,18 @@ function ingest(res, partial = false) {
     e.dets[f.detector] = { arr: b64ToF32(f.data), bad: b64ToU8(f.badfrac), sigma: f.sigma, median: f.median, n: f.n_exp, wl: [f.wl_min, f.wl_max], t: f.t_mjd };
     e.t.push(f.t_mjd); e.n += f.n_exp;
   }
-  S.epochs = [...byEp.values()].map((e) => ({ ...e, t_mjd: e.t.reduce((a, b) => a + b, 0) / e.t.length })).sort((a, b) => a.t_mjd - b.t_mjd);
-  $("#empty").hidden = S.epochs.length > 0;
-  if (newPos) { S.idx = 0; S.measure.pts = []; S.measure.result = null; $("#save-cand").disabled = true; if (!S.measure.on) $("#hud-measure").hidden = true; }
+  for (const c of res.channels || []) { // fine wavelength: one coadd per (visit, spectral channel)
+    const e = byEp.get(c.epoch); if (!e) continue;
+    (e.chans = e.chans || []).push({ det: c.detector, ch: c.channel, gch: c.global_channel, wlc: c.wl_center, wl: c.wl, n: c.n_exp,
+      arr: b64ToF32(c.data), bad: b64ToU8(c.badfrac), sigma: c.sigma, median: c.median });
+  }
+  S.epochs = [...byEp.values()].map((e) => ({ ...e, chans: e.chans || [], t_mjd: e.t.reduce((a, b) => a + b, 0) / e.t.length })).sort((a, b) => a.t_mjd - b.t_mjd);
+  const fineOK = (res.channels || []).length > 0;
+  $("#fine-on").disabled = !fineOK;
+  if (!fineOK && S.fine.on) { S.fine.on = false; $("#fine-on").checked = false; $("#fine-box").hidden = true; }
+  $("#fine-unavail").hidden = fineOK || !res.frames.length;
+  $("#empty").hidden = S.epochs.length > 0; if (S.epochs.length) S.emptyKeys = null;
+  if (newPos) { S.movers = []; S.moverSel = null; if ($("#movers-panel")) $("#movers-panel").hidden = true; S.probe = null; S.idx = 0; S.measure.pts = []; S.measure.result = null; $("#save-cand").disabled = true; if (!S.measure.on) $("#hud-measure").hidden = true; }
   buildDetChips();
   if (newPos) { S.epochOff = new Set(S.skipFromURL || []); S.skipFromURL = null; }
   buildEpochChips();
@@ -259,7 +323,7 @@ function updateDateNote() {
   const shown = S.epochs.filter(epochVisible).length, nexp = S.result.exposures.filter(exposureVisible).length;
   const first = S.epochs[0], last = S.epochs[S.epochs.length - 1];
   $("#date-note").textContent = S.epochs.length
-    ? `Showing ${shown} of ${S.epochs.length} frames · ${nexp} of ${S.result.exposures.length} exposures · data span ${mjdToDate(first.t_mjd)} → ${mjdToDate(last.t_mjd)}`
+    ? t("dateNote", { a: shown, b: S.epochs.length, c: nexp, d: S.result.exposures.length, s: mjdToDate(first.t_mjd), e: mjdToDate(last.t_mjd) })
     : "";
 }
 function dateChanged() {
@@ -278,6 +342,41 @@ function setRange(kind) {
   buildEpochChips(); dateChanged();
 }
 
+const LAM_PRESETS = [
+  ["H band 1.5–1.8 (stars)", 1.5, 1.8], ["Paα 1.88 (hot gas)", 1.84, 1.92], ["Water ice 3.05", 2.95, 3.15],
+  ["PAH / CH₄ 3.3", 3.22, 3.40], ["Brα 4.05 (hot gas)", 4.0, 4.1], ["CO₂ ice 4.27", 4.22, 4.32],
+  ["Brown-dwarf window 4.4–4.8", 4.4, 4.8], ["CO ice 4.67", 4.62, 4.72],
+];
+function setFine(lo, hi, from) {
+  lo = Math.max(LAM_MIN, Math.min(LAM_MAX, lo)); hi = Math.max(LAM_MIN, Math.min(LAM_MAX, hi));
+  if (hi < lo) [lo, hi] = from === "lo" ? [lo, lo] : [hi, hi];
+  S.fine.lo = lo; S.fine.hi = hi;
+  $("#lam-lo").value = sliderFromLam(lo); $("#lam-hi").value = sliderFromLam(hi);
+  $("#lam-lo-out").textContent = `${lo.toFixed(2)} µm`; $("#lam-hi-out").textContent = `${hi.toFixed(2)} µm`;
+}
+function updateFineNote() {
+  if (!S.result) return;
+  const el = $("#fine-note");
+  if (!S.fine.on) { el.textContent = ""; return; }
+  const vis = S.epochs.filter(epochVisible), withData = vis.filter((ep) => ep.chans.some((c) => inFine(c)));
+  const chans = new Set(vis.flatMap((ep) => ep.chans.filter((c) => inFine(c)).map((c) => c.gch)));
+  el.textContent = t("fineNote", { c: chans.size, lo: S.fine.lo.toFixed(2), hi: S.fine.hi.toFixed(2), v: withData.length, V: vis.length }) +
+    (withData.length < vis.length ? t("fineMore") : ".");
+}
+function fineChanged() {
+  $("#dets").classList.toggle("muted", S.fine.on);
+  $("#dets").title = S.fine.on ? "Fine wavelength is on: the λ range decides which channels are used" : "";
+  recompute(); drawSpectrum(); updateURL();
+}
+function wireFine() {
+  $("#lam-presets").innerHTML = LAM_PRESETS.map(([n], k) => `<button type="button" data-k="${k}">${n}</button>`).join("");
+  $$("#lam-presets button").forEach((b) => b.addEventListener("click", () => { const [, lo, hi] = LAM_PRESETS[+b.dataset.k]; setFine(lo, hi); if (!S.fine.on) { $("#fine-on").checked = true; S.fine.on = true; $("#fine-box").hidden = false; } fineChanged(); }));
+  $("#fine-on").addEventListener("change", () => { S.fine.on = $("#fine-on").checked; $("#fine-box").hidden = !S.fine.on; fineChanged(); });
+  $("#lam-lo").addEventListener("input", () => { setFine(lamFromSlider(+$("#lam-lo").value), S.fine.hi, "lo"); fineChanged(); });
+  $("#lam-hi").addEventListener("input", () => { setFine(S.fine.lo, lamFromSlider(+$("#lam-hi").value), "hi"); fineChanged(); });
+  setFine(S.fine.lo, S.fine.hi);
+}
+
 function buildDetChips() {
   const have = new Set(S.result.frames.map((f) => f.detector));
   $("#dets").innerHTML = [1, 2, 3, 4, 5, 6].map((d) => `<label class="det ${have.has(d) ? "" : "off"}" title="Array ${d}: ${DET_RANGE[d]} µm">
@@ -289,6 +388,34 @@ function buildDetChips() {
 }
 
 // ------------------------------------------------------------------ frame maths
+function combineItems(items) {
+  // noise-normalised S/N-preserving stack of any coadds (arrays or spectral channels)
+  if (!items || !items.length) return null;
+  const n = S.result.grid.nx * S.result.grid.ny, out = new Float32Array(n).fill(NaN), cnt = new Float32Array(n), sum = new Float32Array(n);
+  for (const D of items) for (let i = 0; i < n; i++) { const v = D.arr[i]; if (Number.isFinite(v)) { sum[i] += (v - D.median) / D.sigma; cnt[i]++; } }
+  for (let i = 0; i < n; i++) if (cnt[i]) out[i] = sum[i] / Math.sqrt(cnt[i]);
+  return out;
+}
+function badMaskItems(items) {
+  const n = S.result.grid.nx * S.result.grid.ny, m = new Uint8Array(n);
+  for (const D of items) for (let i = 0; i < n; i++) m[i] = Math.max(m[i], D.bad[i]);
+  return m;
+}
+// ---- fine wavelength selection (102 channels)
+const LAM_MIN = 0.75, LAM_MAX = 5.0;
+const lamFromSlider = (v) => LAM_MIN * Math.pow(LAM_MAX / LAM_MIN, v / 1000);
+const sliderFromLam = (l) => Math.round((1000 * Math.log(l / LAM_MIN)) / Math.log(LAM_MAX / LAM_MIN));
+function inFine(c, lo = S.fine.lo, hi = S.fine.hi) { return c.wlc >= lo && c.wlc <= hi; }
+function viewGroups(kind) {
+  if (!S.fine.on) return kind === "mono" ? [[...S.dets]] : [[5, 6], [3, 4], [1, 2]].map((gr) => gr.filter((d) => S.dets.has(d)));
+  if (kind === "mono") return [(ep) => ep.chans.filter((c) => inFine(c))];
+  const { lo, hi } = S.fine, a = lo * Math.pow(hi / lo, 1 / 3), b = lo * Math.pow(hi / lo, 2 / 3); // thirds in log λ
+  return [(ep) => ep.chans.filter((c) => inFine(c, b, hi)), (ep) => ep.chans.filter((c) => inFine(c, a, b)), (ep) => ep.chans.filter((c) => inFine(c, lo, a))];
+}
+function viewEpochs() {
+  return S.epochs.filter(epochVisible).filter((ep) => (S.fine.on ? ep.chans.some((c) => inFine(c)) : [...S.dets].some((d) => ep.dets[d])));
+}
+
 function combine(ep, dets) {
   // noise-normalised mean of the selected arrays: each detector coadd → (img − median)/σ
   const g = S.result.grid, n = g.nx * g.ny, out = new Float32Array(n).fill(NaN), cnt = new Float32Array(n);
@@ -312,7 +439,9 @@ function badMask(ep, dets) {
 
 function buildView(epochs, groups) {
   const n = S.result.grid.nx * S.result.grid.ny, nch = groups.length;
-  let frames = epochs.map((ep) => ({ ep, chan: groups.map((gr) => (gr.length ? combine(ep, gr) : null)), bad: badMask(ep, [...S.dets]) }));
+  let frames = epochs.map((ep) => ({ ep,
+    chan: groups.map((gr) => (typeof gr === "function" ? combineItems(gr(ep)) : gr.length ? combine(ep, gr) : null)),
+    bad: S.fine.on ? badMaskItems(ep.chans.filter((c) => inFine(c))) : badMask(ep, [...S.dets]) }));
   const mode = $("#mathmode").value;
   if (mode.startsWith("diff") && frames.length > 1) {
     let ref = null;
@@ -365,11 +494,11 @@ function buildView(epochs, groups) {
 function recompute() {
   if (!S.result) return;
   const layout = $("#colormode").value;
-  const monoG = [[...S.dets]], rgbG = [[5, 6], [3, 4], [1, 2]].map((gr) => gr.filter((d) => S.dets.has(d)));
-  const epochs = S.epochs.filter(epochVisible).filter((ep) => [...S.dets].some((d) => ep.dets[d]));
+  const epochs = viewEpochs();
   S.views = [];
-  if (layout !== "rgb") S.views.push({ canvas: "#view", kind: "mono", ...buildView(epochs, monoG) });
-  if (layout !== "mono") S.views.push({ canvas: layout === "rgb" ? "#view" : "#view-rgb", kind: "rgb", ...buildView(epochs, rgbG) });
+  if (layout !== "rgb") S.views.push({ canvas: "#view", kind: "mono", ...buildView(epochs, viewGroups("mono")) });
+  if (layout !== "mono") S.views.push({ canvas: layout === "rgb" ? "#view" : "#view-rgb", kind: "rgb", ...buildView(epochs, viewGroups("rgb")) });
+  updateFineNote();
   S.frames = S.views[0].frames; S.stretch = S.views[0].stretch;
   $("#stage-rgb").hidden = layout !== "dual";
   $("#stages").classList.toggle("single", layout !== "dual");
@@ -390,27 +519,30 @@ function render() {
   const main = $("#view"), mctx = sizeCanvas(main);
   if (!S.result || !S.views || !S.frames.length) {
     mctx.fillStyle = "#000"; mctx.fillRect(0, 0, main.width, main.height);
-    $("#hud-frame").textContent = S.result ? "No frames for the selected arrays / dates" : "No data loaded";
+    $("#hud-frame").textContent = S.result ? t("noFrames") : t("noData");
     return;
   }
   for (const v of S.views) renderView(v);
   const f = S.frames[S.idx], ep = f.ep, dets = Object.keys(ep.dets).filter((d) => S.dets.has(+d));
   const wl = dets.map((d) => ep.dets[d].wl).flat().filter(Number.isFinite);
   const date = `${mjdToDate(ep.t_mjd)}  (${mjdToYear(ep.t_mjd).toFixed(2)})`;
-  $("#hud-frame").textContent = `${S.idx + 1}/${S.frames.length}  ${date}\n` +
-    `${ep.n} exp · arrays ${dets.join(",")} · λ ${wl.length ? Math.min(...wl).toFixed(2) + "–" + Math.max(...wl).toFixed(2) : "?"} µm` + (f.win ? `\nsum of ${f.win.length} frames` : "") + (S.partial ? "\n⏳ still downloading — frames will sharpen" : "");
+  const sel = S.fine.on ? ep.chans.filter((c) => inFine(c)) : null;
+  $("#hud-frame").textContent = `${S.idx + 1}/${S.frames.length}  ${date}\n` + (sel
+    ? t("hudFine", { lo: S.fine.lo.toFixed(2), hi: S.fine.hi.toFixed(2), c: sel.length, n: sel.reduce((a, c) => a + c.n, 0) })
+    : t("hudArrays", { n: ep.n, d: dets.join(","), wl: wl.length ? Math.min(...wl).toFixed(2) + "–" + Math.max(...wl).toFixed(2) : "?" })) + (f.win ? `\n${t("hudSum", { n: f.win.length })}` : "") + (S.partial ? `\n${t("hudDl")}` : "");
   const layout = $("#colormode").value;
-  const modeTxt = `${$("#mathmode").selectedOptions[0].text}${layout === "rgb" ? " · RGB = D5+6 / D3+4 / D1+2" : " · units: noise σ"}`;
+  const modeTxt = `${$("#mathmode").selectedOptions[0].text}${layout === "rgb" ? " · RGB = D5+6 / D3+4 / D1+2" : ` · ${t("units")}`}`;
   if (layout === "dual") { $("#hud-mode").textContent = ""; $("#hud-frame").textContent += `\n${modeTxt}`; } // small stages: one HUD
   else $("#hud-mode").textContent = modeTxt.replace(" · ", "\n");
-  $("#hud-rgb").textContent = `${S.idx + 1}/${S.frames.length}  ${date}\nfalse colour (infrared)`;
+  $("#hud-rgb").textContent = `${S.idx + 1}/${S.frames.length}  ${date}\n${t("rgbHud")}${S.fine.on ? ` · ${S.fine.lo.toFixed(2)}–${S.fine.hi.toFixed(2)} µm ${t("split3")}` : ""}`;
   $("#slider").value = S.idx;
 }
 
-function renderView(v) {
-  const cv = $(v.canvas), ctx = sizeCanvas(cv);
+function renderView(v, opt = {}) {
+  // opt (export): {canvas, idx, overlays} — draw frame idx of this view into an off-screen canvas
+  const cv = opt.canvas || $(v.canvas), ctx = opt.canvas ? cv.getContext("2d") : sizeCanvas(cv);
   ctx.fillStyle = "#000"; ctx.fillRect(0, 0, cv.width, cv.height);
-  const f = v.frames[S.idx]; if (!f) return;
+  const f = v.frames[opt.idx ?? S.idx]; if (!f) return;
   const g = S.result.grid, nx = g.nx, ny = g.ny;
   off.width = nx; off.height = ny;
   const octx = off.getContext("2d"), img = octx.createImageData(nx, ny);
@@ -423,9 +555,9 @@ function renderView(v) {
         for (let c = 0; c < 3; c++) {
           const a = f.chan[c], [lo, hi] = v.stretch[c];
           const val = a ? a[i] : NaN;
-          let t = Number.isFinite(val) ? (val - lo) / (hi - lo) : 0;
+          let t = !Number.isFinite(val) ? 0 : f.diff ? val / hi : (val - lo) / (hi - lo); // diff: only the positive part (where it is now), black elsewhere
           t = Math.min(1, Math.max(0, t));
-          img.data[o + c] = 255 * (f.diff ? t : fn(t));
+          img.data[o + c] = 255 * fn(t);
         }
         img.data[o + 3] = 255;
       } else {
@@ -448,7 +580,7 @@ function renderView(v) {
   octx.putImageData(img, 0, 0);
   ctx.imageSmoothingEnabled = false;
   ctx.drawImage(off, 0, 0, cv.width, cv.height);
-  drawOverlays(ctx, f, cv.width / nx, v.kind);
+  if (opt.overlays !== false) drawOverlays(ctx, f, cv.width / nx, v.kind);
 }
 
 function drawOverlays(ctx, f, sc, kind = "mono") {
@@ -503,6 +635,26 @@ function drawOverlays(ctx, f, sc, kind = "mono") {
     ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x0 + len, y0); ctx.stroke();
     ctx.fillStyle = "#fff"; ctx.font = `${12 * (window.devicePixelRatio || 1)}px Inter`; ctx.fillText(`${arcmin}′`, x0 + len + 6, y0 + 4);
   }
+  // 🔍 auto-detected movers: arrow first → last visit, circle at the predicted position in this frame
+  for (const m of S.movers || []) {
+    const [x1, y1] = toC(m.ra1, m.dec1), [x2, y2] = toC(m.ra2, m.dec2), sel = S.moverSel === m.n;
+    const yr = mjdToYear(f.ep.t_mjd), fr = Math.max(0, Math.min(1, (yr - m.t1) / (m.t2 - m.t1 || 1)));
+    const px = x1 + fr * (x2 - x1), py = y1 + fr * (y2 - y1), col = { new: "#f472b6", known: "#4fd18b", unk: "#facc15", bad: "#94a3b8" }[m.gaia.cls];
+    ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = Math.max(sel ? 2.5 : 1.5, sc / (sel ? 3 : 5));
+    const L = 3.5 * sc, ux = (x2 - x1) / (Math.hypot(x2 - x1, y2 - y1) || 1), uy = (y2 - y1) / (Math.hypot(x2 - x1, y2 - y1) || 1);
+    const sx = px - ux * L * 1.6, sy = py - uy * L * 1.6, ex = px - ux * L * 0.55, ey = py - uy * L * 0.55; // arrow pointing at the object
+    ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(ex, ey); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(ex, ey); ctx.lineTo(ex - ux * 6 + uy * 4, ey - uy * 6 - ux * 4); ctx.lineTo(ex - ux * 6 - uy * 4, ey - uy * 6 + ux * 4); ctx.closePath(); ctx.fill();
+    ctx.beginPath(); ctx.arc(px, py, (sel ? 2.6 : 2.0) * sc, 0, 2 * Math.PI); ctx.stroke();
+    ctx.font = `bold ${Math.max(12, sc * 1.7)}px Inter`; ctx.fillText(String(m.n), px + 2.4 * sc, py - 2.2 * sc);
+  }
+  // 🎯 probed star
+  if (S.probe) {
+    const [px, py] = toC(S.probe.ra, S.probe.dec), r = 2.6 * sc;
+    ctx.strokeStyle = "#22d3ee"; ctx.lineWidth = Math.max(1.5, sc / 4);
+    ctx.beginPath(); ctx.moveTo(px, py - r); ctx.lineTo(px + r, py); ctx.lineTo(px, py + r); ctx.lineTo(px - r, py); ctx.closePath(); ctx.stroke();
+    ctx.fillStyle = "#22d3ee"; ctx.font = `${Math.max(11, sc * 1.5)}px Inter`; ctx.fillText(S.probe.loading ? "…" : "🎯", px + r + 3, py - r);
+  }
   // 📏 measurement points
   const pts = S.measure.pts;
   if (pts.length) {
@@ -532,7 +684,7 @@ async function refreshCatalogs() {
     api(`/api/catalog/${name}?ra=${g.ra}&dec=${g.dec}&radius=${radius.toFixed(4)}`)
       .then((c) => {
         S.cats[name] = c; render();
-        (c.tried || []).forEach((m) => log("warn", `${name}: mirror skipped — ${m}`));
+        (c.tried || []).forEach((m) => log("info", `${name}: mirror skipped — ${m}`));
         log("info", `${name}: ${c.rows.length} sources from ${c.source}`);
       })
       .catch((e) => { S.cats[name] = null; log("error", `${name} catalogue unavailable: ${e.message}`); });
@@ -549,9 +701,10 @@ const PLOT_LAYOUT = {
   hoverlabel: { bgcolor: "#0b0f19", bordercolor: "#38bdf8", font: { color: "#f1f5f9" } },
 };
 function toMicroJy(v) { const ps = S.result.grid.pixscale_arcsec; return v * Math.pow(ps / 206264.806, 2) * 1e12; } // MJy/sr·pix → µJy
-function measurements() {
-  return S.result.exposures.filter((e) => exposureVisible(e) && Number.isFinite(e.flux) && Number.isFinite(e.wavelength_um))
-    .map((e) => ({ ...e, fj: toMicroJy(e.flux), ej: toMicroJy(e.flux_err) }));
+function measurements(src) {
+  src = src || (S.probe && S.probe.data ? S.probe.data.exposures : S.result.exposures);
+  return src.filter((e) => exposureVisible(e) && Number.isFinite(e.flux) && Number.isFinite(e.wavelength_um))
+    .map((e) => ({ ...e, ok: e.phot_ok !== false, fj: toMicroJy(e.flux), ej: toMicroJy(e.flux_err) }));
 }
 function binnedSpectrum(ms) {
   const s = [...ms].sort((a, b) => a.wavelength_um - b.wavelength_um), out = [];
@@ -571,36 +724,55 @@ function interp(bins, wl) {
 }
 function drawSpectrum() {
   if (!S.result) return;
-  if (typeof Plotly === "undefined") { $("#spec-plot").innerHTML = "<div style='padding:20px;color:#94a3b8;font-size:13px'>Plotly chart offline (connect to internet for interactive spectra)</div>"; return; }
   const ms = measurements(), by = $("#sp-color").value, traces = [];
   const keys = [...new Set(ms.map((m) => (by === "epoch" ? m.epoch : m.detector)))].sort((a, b) => a - b);
   const epochDate = (k) => { const m = ms.find((x) => x.epoch === k); return m ? m.t_iso.slice(0, 10) : k; };
   keys.forEach((k, j) => {
     const sel = ms.filter((m) => (by === "epoch" ? m.epoch : m.detector) === k);
     traces.push({ x: sel.map((m) => m.wavelength_um), y: sel.map((m) => m.fj), error_y: { type: "data", array: sel.map((m) => m.ej), thickness: 1.5, width: 0, color: "#f59e0b" },
-      mode: "markers", type: "scatter", name: by === "epoch" ? `visit ${epochDate(k)}` : `D${k}`,
-      marker: { size: 8, line: { width: 1, color: "#0b0f19" }, color: by === "epoch" ? `hsl(${(j * 360) / Math.max(1, keys.length)},80%,62%)` : DET_COLORS[k] },
-      text: sel.map((m) => `${m.t_iso}<br>D${m.detector} · ${m.center_flags.join(" ")}`), hovertemplate: "%{x:.3f} µm<br>%{y:.1f} µJy<br>%{text}<extra></extra>" });
+      mode: "markers", type: "scatter", name: by === "epoch" ? `${t("visit")} ${epochDate(k)}` : `D${k}`,
+      marker: { size: 8, symbol: sel.map((m) => (m.ok ? "circle" : "circle-open")), line: { width: sel.map((m) => (m.ok ? 1 : 2)), color: sel.map((m) => (m.ok ? "#0b0f19" : (by === "epoch" ? `hsl(${(j * 360) / Math.max(1, keys.length)},80%,62%)` : DET_COLORS[k]))) },
+        color: by === "epoch" ? `hsl(${(j * 360) / Math.max(1, keys.length)},80%,62%)` : DET_COLORS[k] },
+      text: sel.map((m) => `${m.t_iso}<br>D${m.detector} · ${m.center_flags.join(" ")}${m.ok ? "" : "<br>⚠ saturated / masked pixels in the aperture — unreliable"}`), hovertemplate: "%{x:.3f} µm<br>%{y:.1f} µJy<br>%{text}<extra></extra>" });
   });
-  if ($("#sp-bin").checked && ms.length > 5) {
-    const b = binnedSpectrum(ms);
-    traces.push({ x: b.map((p) => p.wl), y: b.map((p) => p.f), mode: "lines", name: "median (R≈40)", line: { color: "#38bdf8", width: 3 } });
+  const good = ms.filter((m) => m.ok), bad = ms.length - good.length;
+  if ($("#sp-bin").checked && good.length > 5) {
+    const b = binnedSpectrum(good);
+    traces.push({ x: b.map((p) => p.wl), y: b.map((p) => p.f), mode: "lines", name: t("median"), line: { color: "#38bdf8", width: 3 } });
   }
-  Plotly.react("spec-plot", traces, { ...PLOT_LAYOUT, xaxis: { ...PLOT_LAYOUT.xaxis, title: "Wavelength (µm)" },
-    yaxis: { ...PLOT_LAYOUT.yaxis, title: "Flux density (µJy)", type: $("#sp-log").checked ? "log" : "linear" } }, { responsive: true, displaylogo: false });
+  if (S.probe && S.probe.data && $("#sp-bin").checked) { // reference: the field's target
+    const tg = measurements(S.result.exposures).filter((m) => m.ok);
+    if (tg.length > 5) { const b = binnedSpectrum(tg); traces.push({ x: b.map((p) => p.wl), y: b.map((p) => p.f), mode: "lines", name: t("targetRef"), line: { color: "#94a3b8", width: 2, dash: "dash" } }); }
+  }
+  renderSubject();
+  if (typeof Plotly === "undefined") {
+    $("#spec-plot").innerHTML = `<div class="note" style="padding:2rem;text-align:center">Plotly offline - chart disabled</div>`;
+    return;
+  }
+  $("#sp-note").textContent = !ms.length ? "" : bad === ms.length
+    ? `⚠ The target is saturated or masked in all ${ms.length} measurements: fluxes are lower limits / unreliable (hollow markers), no median spectrum. Bright stars saturate SPHEREx; use the images and 📏 Measure, not photometry.`
+    : bad ? `${bad} of ${ms.length} measurements have saturated or masked pixels in the aperture (hollow markers) and are left out of the median and the light curve.` : "";
+  const shapes = S.fine.on ? [{ type: "rect", xref: "x", yref: "paper", x0: S.fine.lo, x1: S.fine.hi, y0: 0, y1: 1, fillcolor: "rgba(56,189,248,0.13)", line: { width: 1, color: "rgba(56,189,248,0.6)" } }] : [];
+  Plotly.react("spec-plot", traces, { ...PLOT_LAYOUT, shapes, xaxis: { ...PLOT_LAYOUT.xaxis, title: { text: t("wavelength") } },
+    yaxis: { ...PLOT_LAYOUT.yaxis, title: { text: t("flux") }, type: $("#sp-log").checked ? "log" : "linear" } }, { responsive: true, displaylogo: false });
 }
 function drawLightcurve() {
   if (!S.result) return;
-  if (typeof Plotly === "undefined") { $("#lc-plot").innerHTML = "<div style='padding:20px;color:#94a3b8;font-size:13px'>Plotly chart offline</div>"; return; }
-  const ms = measurements(), norm = $("#lc-norm").checked, bins = binnedSpectrum(ms), traces = [];
+  renderSubject();
+  if (typeof Plotly === "undefined") {
+    $("#lc-plot").innerHTML = `<div class="note" style="padding:2rem;text-align:center">Plotly offline - chart disabled</div>`;
+    return;
+  }
+  const all = measurements(), ms = all.filter((m) => m.ok), norm = $("#lc-norm").checked, bins = binnedSpectrum(ms), traces = [];
+  $("#lc-note").textContent = all.length && !ms.length ? "⚠ No reliable photometry: the target is saturated or masked in every exposure." : (all.length - ms.length ? `${all.length - ms.length} saturated / masked measurements left out.` : "");
   for (const d of [1, 2, 3, 4, 5, 6]) {
     const sel = ms.filter((m) => m.detector === d); if (!sel.length) continue;
     const y = sel.map((m) => (norm ? m.fj / interp(bins, m.wavelength_um) : m.fj));
     traces.push({ x: sel.map((m) => m.t_iso), y, mode: "markers", type: "scatter", name: `D${d} ${DET_RANGE[d]} µm`, marker: { size: 8, line: { width: 1, color: "#0b0f19" }, color: DET_COLORS[d] },
       text: sel.map((m) => `${m.wavelength_um.toFixed(3)} µm`), hovertemplate: "%{x}<br>%{y:.3f}<br>%{text}<extra></extra>" });
   }
-  Plotly.react("lc-plot", traces, { ...PLOT_LAYOUT, xaxis: { ...PLOT_LAYOUT.xaxis, title: "Date (UTC)", type: "date" },
-    yaxis: { ...PLOT_LAYOUT.yaxis, title: norm ? "Flux ÷ median spectrum" : "Flux density (µJy)" } }, { responsive: true, displaylogo: false });
+  Plotly.react("lc-plot", traces, { ...PLOT_LAYOUT, xaxis: { ...PLOT_LAYOUT.xaxis, title: { text: t("date") }, type: "date" },
+    yaxis: { ...PLOT_LAYOUT.yaxis, title: { text: norm ? t("fluxNorm") : t("flux") } } }, { responsive: true, displaylogo: false });
 }
 function fillTable() {
   if (!S.result) return;
@@ -609,7 +781,7 @@ function fillTable() {
   const nflag = S.result.exposures.filter((e) => e.center_flags.some((f) => HARD_FLAGS.has(f))).length;
   $("#ex-summary").textContent = `${S.result.exposures.length} exposures · ${nflag} with problem flags at the target`;
   $("#ex-table tbody").innerHTML = rows.map((e) => `<tr><td>${e.t_iso.replace("T", " ")}</td><td><span style="color:${DET_COLORS[e.detector]}">D${e.detector}</span></td>
-    <td>${Number.isFinite(e.wavelength_um) ? e.wavelength_um.toFixed(3) : "–"}</td><td>${Number.isFinite(e.flux) ? toMicroJy(e.flux).toFixed(1) : "–"}</td>
+    <td>${Number.isFinite(e.wavelength_um) ? e.wavelength_um.toFixed(3) : "–"}</td><td title="${e.phot_ok === false ? "saturated or masked pixels in the aperture — unreliable" : ""}">${Number.isFinite(e.flux) ? toMicroJy(e.flux).toFixed(1) + (e.phot_ok === false ? " ⚠" : "") : "–"}</td>
     <td>${e.center_flags.map((f) => `<span class="flag ${HARD_FLAGS.has(f) ? "" : "soft"}">${f}</span>`).join("") || "–"}</td>
     <td><a href="${e.url}" target="_blank" rel="noopener" title="${e.obs_id} (${e.collection})">cutout</a></td></tr>`).join("");
 }
@@ -656,6 +828,212 @@ async function updateAladin() {
     S.aladin.addCatalog(cat);
   } catch (e) {
     log("warn", `Sky context: ${e.message || e}`);
+  }
+}
+
+// ------------------------------------------------------------------ ? guided tour (first visit, bilingual)
+const TOUR = {
+  i: 0, lang: (navigator.language || "en").toLowerCase().startsWith("es") ? "es" : "en",
+  ui: { en: { next: "Next", back: "Back", skip: "Skip tour", done: "Try Barnard's Star ▶", of: "of", sw: "Español" },
+        es: { next: "Siguiente", back: "Atrás", skip: "Saltar", done: "Probar la estrella de Barnard ▶", of: "de", sw: "English" } },
+  steps: [
+    { sel: null,
+      en: ["Spot what moves in the infrared sky", "This tool turns NASA's <b>SPHEREx</b> images into a short movie of any patch of sky, so anyone can find stars and brown dwarfs that move or change brightness. Takes 40 seconds."],
+      es: ["Descubre qué se mueve en el cielo infrarrojo", "Esta herramienta convierte las imágenes de <b>SPHEREx</b> (NASA) en un pequeño video de cualquier zona del cielo, para que cualquiera encuentre estrellas y enanas marrones que se mueven o cambian de brillo. Toma 40 segundos."] },
+    { sel: "#search",
+      en: ["1 · Choose a place in the sky", "Type an object name or coordinates (RA/Dec), pick the <b>field of view</b> and press <b>Load</b>. The images come live from NASA/IPAC IRSA. <b>Detail</b> trades speed for more exposures."],
+      es: ["1 · Elige un punto del cielo", "Escribe el nombre de un objeto o sus coordenadas (RA/Dec), elige el <b>campo de visión</b> y pulsa <b>Load</b>. Las imágenes llegan en vivo de NASA/IPAC IRSA. <b>Detail</b> cambia velocidad por más exposiciones."] },
+    { sel: ".presets",
+      en: ["…or start with a known target", "The challenge test targets are one click away: fast-moving stars, cold brown dwarfs and variable stars."],
+      es: ["…o empieza con un objetivo conocido", "Los objetivos de prueba del reto están a un clic: estrellas rápidas, enanas marrones frías y estrellas variables."] },
+    { sel: "#stages",
+      en: ["2 · Watch the sky blink", "Left: a <b>blink plate</b> like the one used to discover Pluto. Right: <b>infrared false colour</b> — cold objects look red. North is up, east is left; each frame is one SPHEREx visit (about 6 months apart)."],
+      es: ["2 · Mira el cielo parpadear", "Izquierda: una <b>placa de parpadeo</b>, como la que se usó para descubrir Plutón. Derecha: <b>falso color infrarrojo</b>, los objetos fríos se ven rojos. Norte arriba, este a la izquierda; cada cuadro es una visita de SPHEREx (unos 6 meses entre cada una)."] },
+    { sel: ".transport",
+      en: ["3 · Play, measure, share", "Play and set the speed. <b>📏 Measure</b>: click an object in two frames to get its motion in arcsec/yr. <b>🎯 Probe</b>: click any other star to get its own spectrum and light curve. <b>🔍 Find movers</b> searches the field automatically. <b>🎞 Export</b> saves the animation as a GIF or video."],
+      es: ["3 · Reproduce, mide y comparte", "Reproduce y ajusta la velocidad. <b>📏 Measure</b>: haz clic en un objeto en dos cuadros y obtén su movimiento en segundos de arco por año. <b>🎯 Probe</b>: haz clic en cualquier otra estrella y obtén su propio espectro y curva de luz. <b>🔍 Buscar móviles</b> revisa el campo automáticamente. <b>🎞 Export</b> guarda la animación como GIF o video."] },
+    { sel: "#lg-math", box: "fieldset",
+      en: ["4 · Make movers pop out", "Choose <b>Subtract median of all frames</b>: stars that stay still disappear, and anything that moved leaves a white-and-black pair."],
+      es: ["4 · Haz que resalte lo que se mueve", "Elige <b>Subtract median of all frames</b>: las estrellas fijas desaparecen y lo que se movió deja una pareja de mancha blanca y negra."] },
+    { sel: "#lg-ov", box: "fieldset",
+      en: ["5 · Compare with other missions", "Overlay <b>Gaia</b> and <b>WISE</b>. Gaia stars are moved to each frame's date; fast movers are drawn in orange. Something moving <b>without</b> a Gaia match is worth a closer look."],
+      es: ["5 · Compara con otras misiones", "Superpón <b>Gaia</b> y <b>WISE</b>. Las estrellas de Gaia se mueven a la fecha de cada cuadro; las rápidas salen en naranja. Algo que se mueve <b>sin</b> estrella de Gaia merece una segunda mirada."] },
+    { sel: ".tabs",
+      en: ["6 · Go deeper", "<b>Spectrum</b> (0.75–5 µm, built on the fly from all exposures), <b>Light curve</b>, data-quality <b>flags</b>, sky context, your saved <b>candidates</b>, and a <b>Share</b> link with the coordinates in the URL."],
+      es: ["6 · Profundiza", "<b>Espectro</b> (0.75–5 µm, armado al instante con todas las exposiciones), <b>curva de luz</b>, <b>banderas</b> de calidad, contexto del cielo, tus <b>candidatos</b> guardados y un enlace para <b>compartir</b> con las coordenadas en la URL."] },
+    { sel: null,
+      en: ["Ready!", "Let's try Barnard's Star, the fastest-moving star in the sky. You can replay this tour anytime with <b>? Tour</b> at the top."],
+      es: ["¡Listo!", "Probemos con la estrella de Barnard, la estrella que más rápido se mueve en el cielo. Puedes repetir este recorrido cuando quieras con <b>? Tour</b> arriba."] },
+  ],
+};
+// merge the extra tour languages from i18n.js
+for (const [lg, v] of Object.entries(window.TOUR_I18N || {})) {
+  TOUR.ui[lg] = { ...v.ui, sw: "" };
+  v.steps.forEach((st, k) => { if (TOUR.steps[k]) TOUR.steps[k][lg] = st; });
+}
+function tourTarget(st) {
+  if (!st.sel) return null;
+  let el = $(st.sel);
+  if (el && st.box) el = el.closest(st.box);
+  return el && el.offsetParent !== null ? el : null;
+}
+function tourPlace() {
+  const st = TOUR.steps[TOUR.i], el = tourTarget(st), hole = $("#tour-hole"), card = $("#tour-card");
+  const vw = innerWidth, vh = innerHeight, pad = 8, cw = card.offsetWidth, ch = card.offsetHeight;
+  if (!el) {
+    hole.className = "tour-hole center"; hole.removeAttribute("style");
+    card.style.left = `${(vw - cw) / 2}px`; card.style.top = `${Math.max(12, vh * 0.32 - ch / 2)}px`;
+    return;
+  }
+  const r = el.getBoundingClientRect();
+  hole.className = "tour-hole";
+  Object.assign(hole.style, { left: `${r.left - pad}px`, top: `${r.top - pad}px`, width: `${r.width + 2 * pad}px`, height: `${r.height + 2 * pad}px` });
+  let top = r.bottom + 16, left = Math.min(Math.max(12, r.left), vw - cw - 12);
+  if (top + ch > vh - 12) top = r.top - ch - 16;                 // above
+  if (top < 12) { top = Math.min(vh - ch - 12, Math.max(12, r.top + 12)); left = r.right + 16 + cw < vw ? r.right + 16 : Math.max(12, r.left - cw - 16); } // beside
+  card.style.left = `${left}px`; card.style.top = `${top}px`;
+}
+function tourShow(i) {
+  TOUR.i = Math.max(0, Math.min(TOUR.steps.length - 1, i));
+  TOUR.lang = TOUR.steps[0][LANG.cur] ? LANG.cur : "en";
+  const st = TOUR.steps[TOUR.i], L = TOUR.ui[TOUR.lang], last = TOUR.i === TOUR.steps.length - 1;
+  const [title, text] = st[TOUR.lang];
+  $("#tour-title").textContent = title; $("#tour-text").innerHTML = text;
+  $("#tour-step").textContent = `${TOUR.i + 1} ${L.of} ${TOUR.steps.length}`;
+  $("#tour-lang").textContent = `🌐 ${window.LANGS[LANG.cur]}`; $("#tour-skip").textContent = L.skip;
+  $("#tour-back").textContent = L.back; $("#tour-back").hidden = TOUR.i === 0;
+  $("#tour-next").textContent = last ? L.done : L.next;
+  $("#tour-dots").innerHTML = TOUR.steps.map((_, k) => `<i class="${k === TOUR.i ? "on" : ""}"></i>`).join("");
+  const el = tourTarget(st);
+  if (el) el.scrollIntoView({ block: "center", behavior: "smooth" });
+  setTimeout(tourPlace, el ? 320 : 0); tourPlace();
+  $("#tour-next").focus({ preventScroll: true });
+}
+function tourStart() { stop(); $("#tour").hidden = false; tourShow(0); }
+function tourEnd(runDemo) {
+  $("#tour").hidden = true;
+  try { localStorage.setItem("SPHEREx_TOUR_DONE", "1"); } catch { /* no storage */ }
+  if (runDemo) { const b = $('.presets button[data-preset="barnard"]'); if (b) b.click(); }
+}
+function wireTour() {
+  $("#tour-btn").addEventListener("click", tourStart);
+  $("#tour-next").addEventListener("click", () => (TOUR.i === TOUR.steps.length - 1 ? tourEnd(true) : tourShow(TOUR.i + 1)));
+  $("#tour-back").addEventListener("click", () => tourShow(TOUR.i - 1));
+  $("#tour-skip").addEventListener("click", () => tourEnd(false));
+  $("#tour-lang").addEventListener("click", () => { // cycle through the languages
+    const ks = Object.keys(window.LANGS), nx = ks[(ks.indexOf(LANG.cur) + 1) % ks.length];
+    applyLang(nx);
+  });
+  window.addEventListener("resize", () => { if (!$("#tour").hidden) tourPlace(); });
+  window.addEventListener("scroll", () => { if (!$("#tour").hidden) tourPlace(); }, { passive: true });
+  document.addEventListener("keydown", (e) => {
+    if ($("#tour").hidden) return;
+    if (e.key === "Escape") tourEnd(false);
+    else if (e.key === "ArrowRight" || e.key === "Enter") { e.preventDefault(); $("#tour-next").click(); }
+    else if (e.key === "ArrowLeft") tourShow(TOUR.i - 1);
+    e.stopPropagation();
+  }, true);
+}
+function maybeAutoTour() {
+  const q = new URLSearchParams(location.search);
+  if (q.get("tour") === "1") return tourStart();
+  if (q.get("embed") === "1" || q.get("tour") === "0" || ["ra", "dec", "q", "target"].some((k) => q.has(k))) return; // shared link: show the data, not the tour
+  let done = false; try { done = localStorage.getItem("SPHEREx_TOUR_DONE") === "1"; } catch { /* no storage */ }
+  if (!done) setTimeout(tourStart, 600);
+}
+
+// ------------------------------------------------------------------ 🎞 export the animation (GIF / video)
+function exportViews(what) {
+  // reuse the on-screen views; build the missing one (e.g. false colour while Display = Mono)
+  const have = (k) => (S.views || []).find((v) => v.kind === k);
+  const epochs = viewEpochs();
+  const mk = (k) => have(k) || { kind: k, ...buildView(epochs, viewGroups(k)) };
+  return what === "both" ? [mk("mono"), mk("rgb")] : [mk(what)];
+}
+function exportTitle() {
+  const g = S.result.grid, q = $("#q").value.trim();
+  return q || sexa(g.ra, g.dec);
+}
+function drawExportFrame(ctx, views, k, size, overlays) {
+  const gap = 8, capH = Math.max(38, Math.round(size * 0.1)), W = ctx.canvas.width;
+  ctx.fillStyle = "#070a12"; ctx.fillRect(0, 0, W, ctx.canvas.height);
+  const tmp = drawExportFrame.tmp || (drawExportFrame.tmp = document.createElement("canvas"));
+  tmp.width = size; tmp.height = size;
+  const n = views[0].frames.length, ep = views[0].frames[k].ep, fs = Math.max(11, Math.round(size / 30));
+  views.forEach((v, j) => {
+    renderView(v, { canvas: tmp, idx: k, overlays });
+    const x0 = j * (size + gap);
+    ctx.drawImage(tmp, x0, 0);
+    ctx.font = `600 ${fs}px Inter, sans-serif`; const label = v.kind === "rgb" ? "false colour  R D5+6 · G D3+4 · B D1+2" : "blink plate";
+    const tw = ctx.measureText(label).width; ctx.fillStyle = "rgba(0,0,0,.6)"; ctx.fillRect(x0 + 6, 6, tw + 12, fs + 10);
+    ctx.fillStyle = "#fff"; ctx.fillText(label, x0 + 12, 6 + fs + 2);
+  });
+  const y = size + capH * 0.42, y2 = size + capH * 0.82;
+  ctx.fillStyle = "#e6e9f2"; ctx.font = `700 ${fs + 2}px Inter, sans-serif`;
+  ctx.fillText(`${exportTitle()} · ${mjdToDate(ep.t_mjd)} (${mjdToYear(ep.t_mjd).toFixed(2)}) · frame ${k + 1}/${n}`, 10, y);
+  ctx.fillStyle = "#8a93ab"; ctx.font = `${fs}px Inter, sans-serif`;
+  ctx.fillText(`SPHEREx · NASA/IPAC IRSA · ${$("#mathmode").selectedOptions[0].text} · N up, E left`, 10, y2);
+}
+function downloadBlob(blob, name) {
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
+async function exportAnimation() {
+  if (!S.result || !S.frames.length) { log("warn", "Export: load a target first."); return; }
+  if (S.exporting) return;
+  const fmt = $("#ex-format").value, what = $("#ex-what").value, size = +$("#ex-size").value, overlays = $("#ex-ov").checked;
+  const fps = +$("#speed").value, views = exportViews(what), n = views[0].frames.length;
+  if (n < 2) { log("warn", "Export: there is only one frame for the current arrays/dates."); return; }
+  const gap = 8, capH = Math.max(38, Math.round(size * 0.1));
+  const cv = document.createElement("canvas"); cv.width = views.length * size + (views.length - 1) * gap; cv.height = size + capH;
+  const ctx = cv.getContext("2d", { willReadFrequently: fmt === "gif" });
+  const g = S.result.grid, nm = $("#q").value.trim().replace(/[^A-Za-z0-9]+/g, "_").replace(/^_|_$/g, "");
+  const base = `spherex_${nm ? nm + "_" : ""}ra${g.ra.toFixed(3)}_dec${g.dec >= 0 ? "+" : ""}${g.dec.toFixed(3)}`;
+  const btn = $("#ex-go"), st = $("#ex-status"), was = S.playing; stop();
+  S.exporting = true; btn.disabled = true;
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+  try {
+    if (fmt === "gif") {
+      const { GIFEncoder, quantize, applyPalette } = await import("./vendor/gifenc.js");
+      const gif = GIFEncoder(), delay = Math.round(1000 / fps);
+      for (let k = 0; k < n; k++) {
+        drawExportFrame(ctx, views, k, size, overlays);
+        const data = ctx.getImageData(0, 0, cv.width, cv.height).data;
+        const palette = quantize(data, 256), index = applyPalette(data, palette);
+        gif.writeFrame(index, cv.width, cv.height, { palette, delay });
+        st.textContent = t("exGif", { k: k + 1, n }); await tick();
+      }
+      gif.finish();
+      const blob = new Blob([gif.bytes()], { type: "image/gif" });
+      downloadBlob(blob, `${base}.gif`);
+      log("info", `Exported ${base}.gif (${n} frames, ${(blob.size / 1e6).toFixed(1)} MB, ${fps} fps)`);
+    } else {
+      if (typeof MediaRecorder === "undefined" || !cv.captureStream) throw new Error("this browser cannot record video — use GIF");
+      const mime = ["video/mp4;codecs=avc1.42E01E", "video/mp4", "video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm"].find((m) => MediaRecorder.isTypeSupported(m));
+      if (!mime) throw new Error("no supported video format — use GIF");
+      const stream = cv.captureStream(0), track = stream.getVideoTracks()[0];
+      const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 8e6 }), chunks = [];
+      rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+      const done = new Promise((r) => (rec.onstop = r));
+      const loops = Math.max(2, Math.ceil((6 * fps) / n)); // at least ~6 s of video
+      drawExportFrame(ctx, views, 0, size, overlays);
+      rec.start();
+      for (let r = 0; r < loops; r++) for (let k = 0; k < n; k++) {
+        drawExportFrame(ctx, views, k, size, overlays);
+        track.requestFrame ? track.requestFrame() : null;
+        st.textContent = t("exVid", { r: r + 1, R: loops, k: k + 1, n });
+        await new Promise((res) => setTimeout(res, 1000 / fps));
+      }
+      rec.stop(); await done;
+      const ext = mime.startsWith("video/mp4") ? "mp4" : "webm", blob = new Blob(chunks, { type: mime.split(";")[0] });
+      downloadBlob(blob, `${base}.${ext}`);
+      log("info", `Exported ${base}.${ext} (${loops}× ${n} frames, ${(blob.size / 1e6).toFixed(1)} MB)`);
+    }
+    st.textContent = t("exDone");
+  } catch (e) {
+    st.textContent = `Export failed: ${e.message}`; log("error", `Export failed: ${e.message}`);
+  } finally {
+    S.exporting = false; btn.disabled = false; if (was) play();
   }
 }
 
@@ -718,7 +1096,7 @@ function measureClick(x, y, exact = false) {
       pmra_mas_yr: Math.round(dra / dt * 1000), pmdec_mas_yr: Math.round(ddec / dt * 1000),
       pa_deg: +pa.toFixed(1), date1: p1.date, date2: p2.date };
     const warn = sep < 0.5 * pix ? `\n⚠ The shift is below ½ pixel (${(0.5 * pix).toFixed(1)}″): probably no real motion.` : "";
-    box.textContent = `📏 Moved ${sep.toFixed(2)}″ (${(sep / pix).toFixed(2)} px) in ${dt.toFixed(2)} yr → ${rate.toFixed(2)}″/yr = ${Math.round(rate * 1000)} mas/yr toward PA ${pa.toFixed(0)}° (N=0°, E=90°)\n` +
+    box.textContent = t("measured", { sep: sep.toFixed(2), px: (sep / pix).toFixed(2), dt: dt.toFixed(2), rate: rate.toFixed(2), mas: Math.round(rate * 1000), pa: pa.toFixed(0) }) + "\n" +
       `   μα* = ${Math.round(dra / dt * 1000)} mas/yr, μδ = ${Math.round(ddec / dt * 1000)} mas/yr\n` +
       `   ${p1.date} ${sexa(p1.ra, p1.dec)}  →  ${p2.date} ${sexa(p2.ra, p2.dec)}${warn}\n   Point 2 ${how}. Compare with Gaia (overlay, orange = known fast movers) before saving.`;
     log("info", `Measured motion: ${rate.toFixed(2)}″/yr, PA ${pa.toFixed(0)}°, ${sep.toFixed(2)}″ between ${p1.date} and ${p2.date}`);
@@ -726,10 +1104,153 @@ function measureClick(x, y, exact = false) {
   }
   render();
 }
+// ------------------------------------------------------------------ 🔍 automatic moving-object finder (static/movers.js)
+function moverImages() {
+  const g = S.result.grid, epochs = viewEpochs(), gr = viewGroups("mono")[0];
+  const imgs = epochs.map((ep) => (typeof gr === "function" ? combineItems(gr(ep)) : combine(ep, gr)) || new Float32Array(g.nx * g.ny).fill(NaN));
+  return { epochs, imgs, times: epochs.map((ep) => mjdToYear(ep.t_mjd)) };
+}
+async function ensureGaia() {
+  if (S.cats.gaia && S.cats.gaia.rows) return true;
+  const g = S.result.grid, radius = (g.nx * g.pixscale_arcsec / 3600) * 0.75;
+  try { S.cats.gaia = await api(`/api/catalog/gaia?ra=${g.ra}&dec=${g.dec}&radius=${radius.toFixed(4)}`); return true; }
+  catch (e) { log("warn", `Find movers: Gaia DR3 not available (${e.message}) — candidates not cross-checked`); return false; }
+}
+function gaiaVerdict(m) {
+  const c = S.cats.gaia; if (!c || !c.rows) return { k: "mvNotChecked", cls: "unk" };
+  const yr = (m.t1 + m.t2) / 2, ra = (m.ra1 + m.ra2) / 2, dec = (m.dec1 + m.dec2) / 2;
+  let best = null, bd = 4.0; // arcsec
+  for (const s0 of c.rows) {
+    if (s0.ra == null) continue;
+    const [r1, d1] = propagate(s0.ra, s0.dec, s0.pmra || 0, s0.pmdec || 0, c.epoch, yr);
+    const d = Math.hypot(((r1 - ra + 540) % 360 - 180) * Math.cos(dec * D2R), d1 - dec) * 3600;
+    if (d < bd) { bd = d; best = s0; }
+  }
+  if (!best) return { k: "mvNoGaia", cls: "new" };
+  const mu = Math.hypot(best.pmra || 0, best.pmdec || 0) / 1000, dmu = Math.hypot((best.pmra || 0) / 1000 - m.pmra / 1000, (best.pmdec || 0) / 1000 - m.pmdec / 1000);
+  if (dmu < Math.max(2, 0.35 * m.rate)) return { k: "mvKnown", cls: "known", mu, id: best.id };
+  if (mu < 0.3 * m.rate) return { k: "mvStatic", cls: "bad", mu, id: best.id };
+  return { k: "mvDiff", cls: "unk", mu, id: best.id };
+}
+async function findMovers() {
+  if (!S.result || !S.epochs.length) return;
+  const box = $("#movers-panel"), st = $("#mv-status"), tb = $("#mv-table tbody");
+  box.hidden = false; $("#find-movers").classList.add("on");
+  const { epochs, imgs, times } = moverImages();
+  if (epochs.length < 2) { st.textContent = t("mvNeed2"); tb.innerHTML = ""; S.movers = []; render(); return; }
+  st.textContent = t("mvRunning");
+  await new Promise((r) => setTimeout(r, 0));
+  const g = S.result.grid, t0 = performance.now();
+  const res = window.MoverFinder.findMovers(imgs, times, g.nx, g.ny, { fwhm: 2.0 });
+  await ensureGaia();
+  S.movers = res.movers.map((c, k) => {
+    const [ra1, dec1] = pix2world(g, c.a.x, c.a.y), [ra2, dec2] = pix2world(g, c.b.x, c.b.y);
+    const dmid = ((dec1 + dec2) / 2) * D2R, dt = times[times.length - 1] - times[0];
+    const dra = ((((ra2 - ra1) + 540) % 360) - 180) * Math.cos(dmid) * 3600, ddec = (dec2 - dec1) * 3600, sep = Math.hypot(dra, ddec);
+    const m = { n: k + 1, ra1, dec1, ra2, dec2, t1: times[0], t2: times[times.length - 1], sep, dt, rate: sep / dt,
+      pmra: (dra / dt) * 1000, pmdec: (ddec / dt) * 1000, pa: ((Math.atan2(dra, ddec) / D2R) + 360) % 360,
+      snr: c.snr, signif: c.signif, hits: c.hits, mids: c.mids, sat: c.sat, blended: c.blended,
+      date1: mjdToDate(epochs[0].t_mjd), date2: mjdToDate(epochs[epochs.length - 1].t_mjd) };
+    m.gaia = gaiaVerdict(m);
+    return m;
+  });
+  // most interesting first: no Gaia counterpart, then known movers, then the rest; by significance
+  const rank = { new: 0, known: 1, unk: 2, bad: 3 };
+  S.movers.sort((u, v) => rank[u.gaia.cls] - rank[v.gaia.cls] || v.signif - u.signif).forEach((m, k) => (m.n = k + 1));
+  S.moverSel = null;
+  const nDet = res.detections.map((d) => d.length).join("/");
+  st.textContent = S.movers.length
+    ? t("mvFound", { n: S.movers.length, v: epochs.length, d: nDet, ms: Math.round(performance.now() - t0) })
+    : t("mvNone", { v: epochs.length, d: nDet });
+  renderMovers(); render();
+  log("info", `Find movers: ${S.movers.length} candidate(s) in ${epochs.length} visits (detections per visit ${nDet})`);
+}
+function renderMovers() {
+  const tb = $("#mv-table tbody");
+  tb.innerHTML = (S.movers || []).map((m) => `<tr data-n="${m.n}" class="${S.moverSel === m.n ? "sel" : ""}">
+    <td><b>${m.n}</b></td><td class="mono">${sexa(m.ra2, m.dec2)}</td>
+    <td>${m.rate.toFixed(2)}″/yr<br><small>${Math.round(m.rate * 1000)} mas/yr</small></td><td>${m.pa.toFixed(0)}°</td>
+    <td>${m.snr.toFixed(0)}${m.sat ? " ⚠sat" : ""}${m.blended ? " ⚠blend" : ""}<br><small>${m.signif.toFixed(1)}σ</small></td>
+    <td>${m.mids ? `${m.hits + 2}/${m.mids + 2}` : "2/2"}</td>
+    <td><span class="mvtag ${m.gaia.cls}">${t(m.gaia.k)}</span>${m.gaia.mu != null ? `<br><small>Gaia μ ${m.gaia.mu.toFixed(2)}″/yr</small>` : ""}</td>
+    <td class="mvact"><button data-act="show" title="Show">👁</button><button data-act="probe" title="Probe">🎯</button><button data-act="save" title="Save candidate">★</button></td></tr>`).join("");
+  tb.querySelectorAll("tr").forEach((tr) => {
+    const m = S.movers.find((x) => x.n === +tr.dataset.n);
+    tr.querySelector('[data-act="show"]').addEventListener("click", () => { S.moverSel = m.n; stop(); renderMovers(); render(); });
+    tr.querySelector('[data-act="probe"]').addEventListener("click", () => { S.moverSel = m.n; const [x, y] = world2pix(S.result.grid, m.ra2, m.dec2); S.idx = S.frames.length - 1; probeClick(x, y, true); renderMovers(); });
+    tr.querySelector('[data-act="save"]').addEventListener("click", () => {
+      S.measure.result = { ra: m.ra2, dec: m.dec2, sep_arcsec: +m.sep.toFixed(2), dt_yr: +m.dt.toFixed(3), rate_arcsec_yr: +m.rate.toFixed(2),
+        pmra_mas_yr: Math.round(m.pmra), pmdec_mas_yr: Math.round(m.pmdec), pa_deg: +m.pa.toFixed(1), date1: m.date1, date2: m.date2,
+        notes: `Auto-detected by Find movers: S/N ${m.snr.toFixed(0)}, ${m.signif.toFixed(1)}σ, ${t(m.gaia.k)}${m.gaia.mu != null ? ` (Gaia μ ${m.gaia.mu.toFixed(2)}″/yr)` : ""}` };
+      saveCandidate();
+    });
+  });
+}
+function closeMovers() { $("#movers-panel").hidden = true; $("#find-movers").classList.remove("on"); S.movers = []; S.moverSel = null; render(); }
+
+// ------------------------------------------------------------------ 🎯 probe: spectrum + light curve of any star
+function toggleProbe(force) {
+  S.probeOn = force ?? !S.probeOn;
+  $("#probe").classList.toggle("on", S.probeOn);
+  if (S.probeOn && S.measure.on) toggleMeasure();
+  if (S.probeOn) { stop(); $("#hud-measure").hidden = false; $("#hud-measure").textContent = t("probeStart"); }
+  else if (!S.measure.on) $("#hud-measure").hidden = true;
+}
+function nearestGaia(ra, dec, yr) {
+  const c = S.cats.gaia; if (!c || !c.rows) return null;
+  let best = null, bd = 3.0; // arcsec
+  for (const s0 of c.rows) {
+    if (s0.ra == null) continue;
+    const [r1, d1] = propagate(s0.ra, s0.dec, s0.pmra || 0, s0.pmdec || 0, c.epoch, yr);
+    const d = Math.hypot(((r1 - ra + 540) % 360 - 180) * Math.cos(dec * D2R), d1 - dec) * 3600;
+    if (d < bd) { bd = d; best = { ...s0, sep: d }; }
+  }
+  return best;
+}
+async function probeClick(x, y, exact) {
+  const ref = exact ? { x, y } : refinePeak(x, y), [ra, dec] = pix2world(S.result.grid, ref.x, ref.y);
+  const yr = mjdToYear(S.frames[S.idx].ep.t_mjd);
+  S.probe = { ra, dec, loading: true, gaia: nearestGaia(ra, dec, yr) };
+  render(); renderSubject();
+  $("#hud-measure").textContent = `🎯 Measuring the star at ${sexa(ra, dec)} in every exposure…${S.partial ? " (the movie is still downloading: only the exposures already downloaded will be used)" : ""}`;
+  const t0 = performance.now(), ctl = new AbortController(), to = setTimeout(() => ctl.abort(), 60000);
+  try {
+    const r = await fetch(apiURL("/api/photometry"), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ params: S.result.params, ra, dec }), signal: ctl.signal });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || r.statusText);
+    if (!S.probe || S.probe.ra !== ra) return; // superseded by another click
+    S.probe.data = d; S.probe.loading = false;
+    const n = d.exposures.filter((e) => e.flux != null).length;
+    const partialNote = d.missing ? ` Used ${d.n - d.missing} of ${d.n} exposures (${d.missing} ${S.partial ? "still downloading — click again when the download finishes" : "could not be downloaded"}).` : "";
+    $("#hud-measure").textContent = `🎯 Star at ${sexa(ra, dec)}: ${n} measurements in ${((performance.now() - t0) / 1000).toFixed(1)} s — see Spectrum and Light curve.${partialNote} Click another star, or “Back to target”.`;
+    log("info", `Probe: spectrum + light curve of the star at ${sexa(ra, dec)} (${n} measurements)`);
+    drawSpectrum(); drawLightcurve(); render();
+    const active = $$(".tab").find((t) => t.classList.contains("active"));
+    if (!active || !["spectrum", "lightcurve"].includes(active.dataset.tab)) $$(".tab").find((t) => t.dataset.tab === "spectrum").click();
+  } catch (e) {
+    const msg = e.name === "AbortError" ? "the server took more than 60 s — try again in a moment" : e.message;
+    S.probe = null; render(); renderSubject();
+    $("#hud-measure").textContent = `🎯 Could not measure there: ${msg}`;
+    log("error", `Probe failed: ${msg}`);
+  } finally { clearTimeout(to); }
+}
+function clearProbe() { S.probe = null; render(); drawSpectrum(); drawLightcurve(); }
+function renderSubject() {
+  for (const id of ["#sp-subject", "#lc-subject"]) {
+    const el = $(id); if (!el) continue;
+    if (!S.probe) { el.innerHTML = t("subjTarget"); continue; }
+    const g = S.probe.gaia;
+    const gtxt = g ? ` · Gaia DR3 ${g.id ?? ""}: G = ${g.mag != null ? (+g.mag).toFixed(2) : "?"}, μ = ${(Math.hypot(g.pmra || 0, g.pmdec || 0) / 1000).toFixed(3)}″/yr${g.plx != null ? `, ϖ = ${(+g.plx).toFixed(2)} mas` : ""}` : (S.cats.gaia ? ` · ${t("noGaia")}` : "");
+    el.innerHTML = `${t("subjStar")} <b style="color:#22d3ee">🎯 ${t("starAt")} ${sexa(S.probe.ra, S.probe.dec)}</b>${S.probe.loading ? t("measuring") : ""}<span class="mono">${gtxt}</span> <button type="button" class="back-target">${t("back")}</button>`;
+    el.querySelector(".back-target").addEventListener("click", clearProbe);
+  }
+}
+
 function toggleMeasure() {
   S.measure.on = !S.measure.on;
   $("#measure").classList.toggle("on", S.measure.on);
-  if (S.measure.on) { stop(); S.measure.pts = []; S.measure.result = null; $("#hud-measure").hidden = false; $("#hud-measure").textContent = "📏 Click the object in this frame. With “snap” on, the point moves to the star's centroid (at most 1.5 px); Shift+click or untick “snap” to place it exactly."; }
+  if (S.measure.on && S.probeOn) toggleProbe(false);
+  if (S.measure.on) { stop(); S.measure.pts = []; S.measure.result = null; $("#hud-measure").hidden = false; $("#hud-measure").textContent = t("measureStart"); }
   else { S.measure.pts = []; $("#hud-measure").hidden = true; render(); }
 }
 
@@ -800,7 +1321,7 @@ async function saveCandidate() {
 // ------------------------------------------------------------------ pre-computed benchmarks
 async function loadTargets() {
   try {
-    const t = await api("/static/targets.json");
+    const t = await api("targets.json");
     PRESETS = t.targets; SURVEY_EPOCH = t.survey_epoch || SURVEY_EPOCH;
   } catch (e) { log("warn", `targets.json not loaded, using built-in list (${e.message})`); }
   try { S.bench = await api("/api/benchmarks"); } catch (e) { S.bench = {}; }
@@ -820,7 +1341,7 @@ async function loadBenchmark(key) {
     updateURL();
     log("info", `Loaded pre-computed ${doc.label} (built ${doc.built}) in ${Math.round(performance.now() - t0)} ms, no network. Press Load for live data.`);
   } catch (e) {
-    log("info", `Pre-computed copy of ${key} not available — loading live data from IRSA instead.`);
+    log("info", `Pre-computed copy of ${key} could not be used (${e.message}) — loading live data from IRSA instead.`);
     S.bench[key] = undefined;
     load();
   }
@@ -837,6 +1358,8 @@ function stateParams() {
   if ($("#date-to").value) p.set("to", $("#date-to").value);
   if ($("#date-dl").checked) p.set("dl", "1");
   p.set("detail", $("#detail").value);
+  if (LANG.cur !== "en") p.set("lang", LANG.cur);
+  if (S.fine.on) p.set("lam", `${S.fine.lo.toFixed(3)},${S.fine.hi.toFixed(3)}`);
   if ($("#dl-dets").checked) p.set("dldet", "1");
   if (S.epochOff.size) p.set("skip", [...S.epochOff].join(","));
   return p;
@@ -855,7 +1378,7 @@ function validInputs() {
   let fov = parseFloat($("#fov").value);
   if (!Number.isFinite(ra) || !Number.isFinite(dec) || dec < -90 || dec > 90) {
     log("error", "RA/Dec missing or invalid (RA in degrees 0–360, Dec −90…+90).");
-    failView("Check the coordinates", "RA must be 0–360° and Dec between −90° and +90°. Details are in the <b>Log</b> tab.");
+    failView("notFound", "notFoundText");
     return false;
   }
   if (!Number.isFinite(fov)) fov = 4;
@@ -865,8 +1388,8 @@ function validInputs() {
   return true;
 }
 function flashLoad() {
-  const b = $("#load-btn"); b.textContent = "Loading…"; b.disabled = true;
-  setTimeout(() => { b.textContent = "Load"; b.disabled = false; }, 1200);
+  const b = $("#load-btn"), was = b.textContent; b.textContent = t("loading"); b.disabled = true;
+  setTimeout(() => { b.textContent = was; b.disabled = false; }, 1200);
 }
 async function resolveQuery(q, preset) {
   let r;
@@ -892,16 +1415,21 @@ function wire() {
       load();
     } catch (err) {
       setProgress(false); log("error", err.message);
-      failView("Target not found", "Check the name, or type coordinates in RA/Dec (they are used directly). Details are in the <b>Log</b> tab.");
+      failView("notFound", "notFoundText");
     }
   });
   $("#q").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); $("#search").requestSubmit(); } });
   $$(".presets button[data-preset]").forEach((b) => b.addEventListener("click", async () => {
     const key = b.dataset.preset, p = PRESETS[key]; if (!p) return;
     $("#q").value = p.label; await resolveQuery(null, p);
-    if ($("#usebench").checked) loadBenchmark(key); else load();
+    if ($("#usebench").checked && S.bench[key]) loadBenchmark(key); else load();
   }));
   $("#measure").addEventListener("click", toggleMeasure);
+  $("#probe").addEventListener("click", () => toggleProbe());
+  $("#find-movers").addEventListener("click", findMovers);
+  $("#mv-close").addEventListener("click", closeMovers);
+  $("#export-btn").addEventListener("click", () => { $("#export-panel").hidden = !$("#export-panel").hidden; $("#export-btn").classList.toggle("on", !$("#export-panel").hidden); });
+  $("#ex-go").addEventListener("click", exportAnimation);
   $("#cand-csv").addEventListener("click", () => exportCandidates("csv"));
   $("#cand-json").addEventListener("click", () => exportCandidates("json"));
   $("#save-cand").addEventListener("click", saveCandidate);
@@ -946,9 +1474,13 @@ function wire() {
       const i = Math.round(y) * g.nx + Math.round(x), a = S.frames[S.idx].chan[0], v = a ? a[i] : NaN;
       $("#hud-cursor").textContent = `${sexa(ra, dec)}\n${fmtDeg(ra)} ${fmtDeg(dec)}  ${Number.isFinite(v) ? v.toFixed(2) + " σ" : ""}`;
     });
-    cv.addEventListener("click", (e) => { if (S.measure.on && S.result && S.frames.length) measureClick(...cursorPix(e), e.shiftKey); });
+    cv.addEventListener("click", (e) => {
+      if (!S.result || !S.frames.length) return;
+      if (S.measure.on) measureClick(...cursorPix(e), e.shiftKey);
+      else if (S.probeOn) probeClick(...cursorPix(e), e.shiftKey || !$("#snap").checked);
+    });
     cv.addEventListener("dblclick", (e) => {
-      if (!S.result || S.measure.on) return;
+      if (!S.result || S.measure.on || S.probeOn) return;
       const [ra, dec] = pix2world(S.result.grid, ...cursorPix(e));
       $("#ra").value = ra.toFixed(6); $("#dec").value = dec.toFixed(6); $("#q").value = ""; S.resolvedQ = ""; load();
     });
@@ -972,6 +1504,7 @@ async function fromURL() {
   set("stretch", "#stretch"); set("cmap", "#cmap"); set("fps", "#speed"); set("from", "#date-from"); set("to", "#date-to");
   $("#date-dl").checked = q.get("dl") === "1";
   if (q.has("detail")) $("#detail").value = q.get("detail");
+  if (q.has("lam")) { const [lo, hi] = q.get("lam").split(",").map(Number); if (Number.isFinite(lo) && Number.isFinite(hi)) { setFine(lo, hi); S.fine.on = true; $("#fine-on").checked = true; $("#fine-box").hidden = false; } }
   $("#dl-dets").checked = q.get("dldet") === "1";
   S.skipFromURL = (q.get("skip") || "").split(",").filter((x) => x !== "").map(Number);
   $("#speed-out").textContent = `${$("#speed").value} fps`;
@@ -979,7 +1512,7 @@ async function fromURL() {
   if (q.has("det")) S.dets = new Set(q.get("det").split(",").map(Number).filter((d) => d >= 1 && d <= 6));
   for (const c of (q.get("overlay") || "").split(",")) if ($(`#ov-${c}`)) $(`#ov-${c}`).checked = true;
   if (q.has("ra") && q.has("dec")) { $("#ra").value = q.get("ra"); $("#dec").value = q.get("dec"); load(); }
-  else if (q.has("q")) { $("#q").value = q.get("q"); try { await resolveQuery(q.get("q")); if (validInputs()) load(); } catch (e) { setProgress(false); log("error", e.message); failView("Target not found", "Details are in the <b>Log</b> tab."); } }
+  else if (q.has("q")) { $("#q").value = q.get("q"); try { await resolveQuery(q.get("q")); if (validInputs()) load(); } catch (e) { setProgress(false); log("error", e.message); failView("notFound", "notFoundText"); } }
   else if (q.has("target") && PRESETS[q.get("target")]) { const k = q.get("target"); await resolveQuery(null, PRESETS[k]); if ($("#usebench").checked && S.bench[k]) loadBenchmark(k); else load(); }
 }
 
@@ -989,5 +1522,12 @@ $("#log-clear").addEventListener("click", () => { LOG.entries = []; LOG.unread =
 $("#log-copy").addEventListener("click", (e) => copy(LOG.entries.map((x) => `${x.t} ${x.level.toUpperCase()} ${x.msg}`).join("\n"), e.target));
 renderLog();
 wire();
+wireFine();
+wireTour();
+S.emptyIntro = $("#empty").innerHTML;
+i18nCollect();
+$("#lang").innerHTML = Object.entries(window.LANGS).map(([k, v]) => `<option value="${k}">${v}</option>`).join("");
+$("#lang").addEventListener("change", () => { applyLang($("#lang").value); updateURL(); });
+applyLang(LANG.cur);
 if (API_BASE) log("info", `Using server ${API_BASE} (open the page with ?api= to go back to this computer's server).`);
-(async () => { await loadTargets(); loadCandidates(); fromURL(); })();
+(async () => { await loadTargets(); loadCandidates(); fromURL(); maybeAutoTour(); })();

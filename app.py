@@ -4,6 +4,7 @@ Run locally:   run_windows.bat  /  ./run_linux_mac.sh   (or: pip install -r requ
 Production:    gunicorn -w 1 --threads 16 -b 0.0.0.0:8001 app:app   (see Dockerfile)
 """
 import json
+import math
 import os
 import re
 import threading
@@ -16,27 +17,34 @@ import spherex as sx
 app = Flask(__name__, static_folder="static", static_url_path="/static")
 
 
-@app.before_request
-def handle_preflight():
-    if request.method == "OPTIONS":
-        resp = app.make_default_options_response()
-        resp.headers["Access-Control-Allow-Origin"] = "*"
-        resp.headers["Access-Control-Allow-Methods"] = "GET, POST, DELETE, OPTIONS"
-        resp.headers["Access-Control-Allow-Headers"] = "Content-Type, Authorization, X-Requested-With"
-        return resp
+WRITE_TOKEN = os.environ.get("SPHEREX_WRITE_TOKEN", "")  # set on a public server to protect candidate edits
 
 
 @app.after_request
-def cors(resp):  # allow embedding / calling the API from other sites
+def cors(resp):  # allow embedding / calling the API from other sites (incl. preflight for POST/PATCH/DELETE)
     resp.headers["Access-Control-Allow-Origin"] = "*"
-    resp.headers["Access-Control-Allow-Methods"] = "GET, POST, DELETE, OPTIONS"
-    resp.headers["Access-Control-Allow-Headers"] = "Content-Type, Authorization, X-Requested-With"
+    resp.headers["Access-Control-Allow-Methods"] = "GET, POST, PATCH, DELETE, OPTIONS"
+    resp.headers["Access-Control-Allow-Headers"] = "Content-Type, X-Spherex-Token"
+    resp.headers["Access-Control-Max-Age"] = "86400"
     return resp
+
+
+def _write_allowed():
+    return not WRITE_TOKEN or request.headers.get("X-Spherex-Token", "") == WRITE_TOKEN
 
 
 @app.get("/")
 def index():
     return send_from_directory("static", "index.html")
+
+
+@app.get("/<path:fn>")
+def static_root(fn):
+    """The page uses relative paths, so it also works from `python -m http.server --directory static`
+    or `npx serve static`; this serves the same files at the root of this server."""
+    if fn.startswith(("api/", "hips/")) or not os.path.isfile(os.path.join(app.static_folder, fn)):
+        abort(404)
+    return send_from_directory("static", fn)
 
 
 def _f(name, default=None):
@@ -84,6 +92,25 @@ def job_status(jid):
             out["partial"] = part
             out["partial_version"] = j.partial_version
     return jsonify(out)
+
+
+@app.route("/api/photometry", methods=["POST"])
+def api_photometry():
+    """Spectrum + light curve of any clicked position: {params: <result.params>, ra, dec}."""
+    d = request.get_json(force=True, silent=True) or {}
+    try:
+        p = d["params"]
+        p = dict(ra=float(p["ra"]) % 360, dec=float(p["dec"]), fov=min(max(float(p["fov"]), 0.5), sx.CFG["max_fov_arcmin"]),
+                 detectors=[int(x) for x in p.get("detectors") or [1, 2, 3, 4, 5, 6]], group=str(p.get("group", "epoch")),
+                 bin_days=float(p.get("bin_days") or 1.0), tmin=p.get("tmin"), tmax=p.get("tmax"),
+                 per_visit=int(p.get("per_visit") or 0))
+        ra, dec = float(d["ra"]) % 360, float(d["dec"])
+    except (KeyError, TypeError, ValueError) as e:
+        return jsonify(error=f"bad request: {e}"), 400
+    # the clicked point must be inside the loaded field
+    if abs(dec - p["dec"]) * 60 > p["fov"] or abs(((ra - p["ra"] + 180) % 360 - 180) * math.cos(math.radians(dec))) * 60 > p["fov"]:
+        return jsonify(error="position is outside the loaded field"), 400
+    return jsonify(sx.photometry_at(p, ra, dec))
 
 
 @app.get("/api/resolve")
@@ -183,6 +210,8 @@ def candidates():
         cands = _load_cands()
         if request.method == "GET":
             return jsonify(cands)
+        if not _write_allowed():
+            return jsonify(error="write token required"), 403
         d = request.get_json(force=True, silent=True) or {}
         try:
             ra, dec = float(d["ra"]) % 360, float(d["dec"])
@@ -199,6 +228,8 @@ def candidates():
 
 @app.route("/api/candidates/<cid>", methods=["PATCH", "DELETE"])
 def candidate(cid):
+    if not _write_allowed():
+        return jsonify(error="write token required"), 403
     with CAND_LOCK:
         cands = _load_cands()
         c = next((x for x in cands if x["id"] == cid), None)

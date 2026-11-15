@@ -1,172 +1,148 @@
-# 🛰️ NASA SPHEREx & Planet X — Temporal Anomaly Visualizer
+# SPHEREx Time-Domain Viewer
 
-**NASA Space Apps Challenge 2026 — SPHEREx & Planet X Explorer**
+A public web tool that lets anyone type a sky position (or an object name), fetch every
+SPHEREx image of that patch from NASA/IPAC IRSA, align them north-up and **blink them like a
+little movie** to spot moving and variable objects. Built for the NASA Space Apps
+challenge, inspired by WiseView.
 
-[![Pytest](https://img.shields.io/badge/Pytest-17%20PASS-brightgreen.svg)]()
-[![Vitest](https://img.shields.io/badge/Vitest-23%20PASS-brightgreen.svg)]()
-[![Total Tests](https://img.shields.io/badge/Tests-40%2F40%20PASS-brightgreen.svg)]()
-[![Payload](https://img.shields.io/badge/Payload-%3C%2050%20KB-blue.svg)]()
-[![SPHEREx Bands](https://img.shields.io/badge/SPHEREx-102%20Bands%20(0.75--5.0%20μm)-purple.svg)]()
-[![Engine](https://img.shields.io/badge/Engine-DuckDB%20(0%20VRAM)-orange.svg)]()
-[![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)]()
 
-> **¿Cómo encuentra la NASA a un planeta oculto a 400 AU del Sol?**
-> Detectando un salto de paralaje de **10–20 arcsec** entre dos imágenes infrarrojas tomadas con 6 meses de diferencia — exactamente lo que visualiza esta herramienta con las 102 bandas fotométricas de SPHEREx.
+## What it does
 
----
+| Challenge idea | How the tool does it |
+|---|---|
+| Enter RA/Dec, see a blink movie | Name or coordinates (decimal or sexagesimal). Images are reprojected onto a common north-up grid and played as frames (play/pause, speed, step, slider, ←/→/space keys). |
+| Easy to update with new releases | `config.json` lists SIA collections in priority order. With `auto_discover: true` the server asks IRSA for every SIA collection containing `spherex` and adds new ones (e.g. a future `spherex_dr2`) automatically. Duplicate exposures across releases are dropped. |
+| Use the 102 bands creatively | Each survey visit is coadded **per detector array** (inverse-variance weighting, zodiacal light subtracted). In the browser you choose which of the 6 arrays to stack (noise-normalised stack), or a **false-colour** view: red = D5+D6 (3.8–5 µm), green = D3+D4, blue = D1+D2. Cool brown dwarfs pop out red. |
+| Spectra on the fly | Aperture photometry at the target in every exposure; SPHEREx's linear-variable filters give each exposure its own wavelength, read from the image's spectral WCS. Plotted per visit, with an R≈40 median spectrum. |
+| Add / subtract images | Modes: plain blink, subtract median of all frames (removes static stars, leaves movers and variables), subtract first frame, subtract previous frame, running sum of N frames. |
+| Choose the field of view | 0.5′ – 30′ (limit in `config.json`). |
+| Overlay other telescopes | Gaia DR3 (positions **moved to each frame's date** with their proper motions; fast movers drawn in orange with a 5-year motion vector), CatWISE2020, AllWISE. Aladin Lite tab with AllWISE / 2MASS / DSS / Pan-STARRS and Gaia. |
+| Coordinates in the URL | `/?ra=133.7951&dec=-7.2451&fov=6&mode=diff-median&color=rgb` or `/?q=R+Draconis` or `/?target=barnard`. `&embed=1` gives a bare viewer for iframes. The Share tab builds the link and embed code. |
+| Metadata / contamination flags | Exposures tab: date, array, wavelength, flux and the decoded FLAGS bits at the target (names read from the `MSKN*` header keywords). "Flagged pixels" overlay paints pixels masked in the coadd. |
+| Light curves | Flux vs time per array, optionally divided by the median spectrum so variability (RW Aur, R Dra) is separated from spectral shape. |
 
-## 🌌 1. El Problema Científico
+Test targets are one click away: Barnard's Star, ε Indi B, WISE 0855−0714, RW Aurigae and
+R Draconis. With "follow proper motion" on, high-proper-motion targets are re-centred on
+their 2025 position (Barnard's Star has moved ~4′ since 2000).
 
-SPHEREx mapea el cielo completo cada 6 meses en **102 bandas espectrales (0.75 – 5.0 μm)**. Al comparar las dos capturas (Época 1 vs Época 2), los objetos del Sistema Solar revelan su naturaleza por dos firmas únicas:
+## Speed
 
-| Objeto | Firma Astrométrica | Firma Espectroscópica |
-|:---|:---|:---|
-| **Planeta X / Planeta Nueve** | Salto de paralaje **10–20"** por la órbita terrestre (2 AU en 6 meses) | **Nulo en óptico** (<0.9 μm) + **pico de emisión térmica** en 4–5 μm |
-| **Enanas Marrones (T/Y)** | Movimiento propio **1–10"** | Profundas bandas de absorción de **CH₄** en 1.6 μm y 3.3 μm |
-| **Cometas / Asteroides** | Desplazamiento rápido **>30"** | Curva continua según temperatura de superficie |
+Each SPHEREx cutout carries all MEF extensions (including the PSF table), so the per-file cost is roughly
+fixed; the tool therefore downloads fewer files and reuses them:
 
----
+* **Detail** (Quick 1 / Standard 3 / High 6 / Full): exposures per detector array per survey visit
+  (each visit has ~17 per array). Standard is the default (`default_per_visit` in `config.json`).
+* **Download only checked arrays** (e.g. D5+D6 for brown dwarfs).
+* Cutout centres are snapped to a 0.01° grid and sizes rounded up to fixed buckets, so changing the FOV
+  or re-centring slightly reuses the disk cache. SIA results are cached for 3 h.
+* 16 parallel downloads over pooled keep-alive connections (`download_workers`).
+* Frames appear while downloading (visits are interleaved so all show up early).
+* The Log reports MB downloaded, cache hits and total seconds for every load.
 
-## 🏛️ 2. Arquitectura del Sistema
+## Run it
 
-```
-NASA_SPHEREx_Planet_X/
-├── app/                             # Backend Python (Clean Architecture)
-│   ├── core/config.py               # Invariantes científicos (50 KB payload, 102 bandas)
-│   ├── domain/
-│   │   ├── models.py                # Entidad SpherexCandidate (Pydantic v2, tipado estricto)
-│   │   └── services/
-│   │       └── astro_calculator.py  # Haversine esférico + wrap 0°/360° + protección polar
-│   ├── infrastructure/
-│   │   ├── astro/fits_reader.py     # Lector FITS/MEF con guard anti Header-Bomb DoS
-│   │   └── repositories/
-│   │       └── duckdb_repository.py # DuckDB en memoria: ZoneMap, Bounding Box O(1), sandbox
-│   ├── services/candidate_service.py# Orquestador con control de payload < 50 KB
-│   └── main.py                      # API FastAPI (5 endpoints) + SPA estática montada
-│
-├── src/                             # Frontend React 19 + TypeScript
-│   ├── App.tsx                      # Mission Cockpit Layout (2 paneles, sin scroll)
-│   ├── components/
-│   │   ├── AllSkyMap.tsx            # Proyección ecuatorial RA/Dec con marcadores por tipo
-│   │   ├── SpherexVisualizer.tsx    # Blink Comparator + Inspector 102 bandas + Diff Image
-│   │   ├── CoordinateSearch.tsx     # Búsqueda por cono con presets de benchmarks NASA
-│   │   └── DatasetUploader.tsx      # Importador CSV/JSON con guard 50 MB y cap 100 objetos
-│   ├── utils/
-│   │   ├── astroCoordinates.ts      # Haversine en TypeScript, nearest-neighbor
-│   │   └── spherexOptics.ts         # Agregación 6 detectores LVF, SVG diff image, Aladin URL
-│   └── types/spherex.ts             # Contratos TypeScript sincronizados con el backend
-│
-├── scripts/
-│   ├── generate_spherex_parquet.py  # Genera dataset base con 8 benchmarks calibrados + AllWISE
-│   └── ingest_official_release.py   # Ingestor universal: FITS, Parquet, CSV, TSV, JSON
-│
-├── tests/                           # 17 Pytest (backend)
-├── Dockerfile                       # Multi-stage: Node 22 (build) + Python 3.12 (runtime)
-├── docker-compose.prod.yml          # Producción: 4 vCPUs, 4 GB DuckDB, volumen persistente
-└── data/
-    └── spherex_candidates.parquet   # Dataset columnar con ZoneMap físico (dec ASC, ra ASC)
-```
+One click: **Windows** → double-click `run_windows.bat`; **Linux/macOS** → `./run_linux_mac.sh`.
+They create a virtual environment, install the requirements and open http://localhost:8001
+(port 8001 because 8000 is often taken on Windows; change it with the `PORT` environment variable).
 
----
+Manual: `pip install -r requirements.txt && python app.py`.
 
-## 🚀 3. Demo en 60 Segundos (Localhost)
+### Pre-computed test targets (offline, instant)
 
-```powershell
-# Terminal 1 — Backend (FastAPI + DuckDB)
-python -m uvicorn app.main:app --reload --port 8000
+`python tools/build_benchmarks.py` (or `build_benchmarks_windows.bat`) downloads the five challenge
+targets once and stores them in `data/benchmarks/<key>.json`. With "use pre-computed" ticked, the
+"Try" buttons then load in milliseconds with no network; **Load** always fetches live data.
+Add `--candidates` to also pre-compute your saved PX-### candidates, `--detail 0` for full detail.
 
-# Terminal 2 — Frontend (Vite HMR)
-npm run dev
-# Abre: http://localhost:5173
-```
+## Public server (Azure) and remote use
 
-La interfaz carga en modo **Offline-First**: si el backend no está disponible, la semilla de datos integrada (`OFFLINE_SEED`) muestra todos los componentes funcionales sin errores.
+See `deploy/AZURE.md`: open port 8001 in the VM's network security group, then
+`sudo bash deploy/azure_setup.sh` installs the viewer as a service. Any copy of the page can use a remote
+server with `?api=http://<host>:8001` (remembered; `?api=` resets). Set `SPHEREX_WRITE_TOKEN` on public
+servers so only the team can save or delete candidates.
 
-### Cargar datos oficiales de la NASA (Data Drop)
+## Dual stage, measuring motion and candidates
 
-```powershell
-# Cuando la NASA libere su dataset (.fits / .csv / .parquet):
-python scripts/ingest_official_release.py --input ruta/al/archivo_nasa.fits
+* **Display → Dual**: a WiseView-style blink plate (inverted grey by default) next to a synchronised
+  infrared false-colour stage (R = D5+D6 3.8–5 µm, G = D3+D4 1.6–3.8 µm, B = D1+D2 0.75–1.6 µm).
+* **7 languages**: English, Español, Português, Français, Italiano, Deutsch, Русский (selector in the header;
+  picked from the browser language, remembered, or forced with `?lang=fr`). Texts live in `static/i18n.js`
+  (page strings keyed by their English source, run-time templates, and the tour); missing strings fall back to
+  English. The technical Log stays in English.
+* **? Tour**: a bilingual (English/Spanish) guided tour opens on a visitor's first visit (not on shared links or
+  embeds) and ends by loading Barnard's Star; replay it with the ? Tour button, or force it with `?tour=1`.
+* **Fine wavelength (102 channels)**: besides the per-array coadds, the server builds one coadd per
+  (visit, spectral channel) — 17 channels per array, assigned from each exposure's wavelength at the target.
+  Pick any λ range (log-scale sliders) or a preset feature (Paα, water ice, PAH/CH₄, Brα, CO₂/CO ice,
+  brown-dwarf 4.4–4.8 µm window); the blink, the false colour (range split in three) and exports use it, and the
+  spectrum shades it. Channel coverage differs between visits, so narrow ranges may skip visits (the UI says so).
+  URL: `&lam=4.4,4.8`.
+* **🔍 Find movers**: automatic moving-object finder (`static/movers.js`, runs in the browser on the loaded
+  frames). Sources above 6σ are detected in every visit with windowed (SExtractor-style) centroids that also
+  handle saturated cores; first↔last-visit pairs that moved 0.6–8 px are kept only if the shift is > 5× the
+  centroid error, neither end is a static source, and the straight track is confirmed in intermediate visits.
+  Each candidate is cross-matched with Gaia DR3 (propagated to the mid epoch): *no Gaia counterpart* (pink),
+  *known Gaia mover* (green), *Gaia motion differs* (yellow), *Gaia says static → likely spurious* (grey).
+  Simulations (`node tests/movers_sim.js`): in typical fields 100% of bright/saturated movers, ~90% of
+  WISE 0855-like (1.35 px/yr) and ~70% of faint ones are found, with ~0.03 false candidates per field; in very
+  crowded fields movers passing within ~1.5 px (9″) of another star blend and can be missed.
+* **🎯 Probe**: click any star in the field to get its own spectrum and light curve (aperture photometry in
+  every exposure of the loaded field, re-using the cached cutouts; `POST /api/photometry`), with its nearest
+  Gaia DR3 match and the target's spectrum as a dashed reference.
+* **🎞 Export**: saves the current animation (frames, image math, stretch, dates, speed) as an animated GIF
+  or a video (MP4 where the browser supports it, else WebM), one or both stages, with date and credit captions.
+  GIF encoding uses gifenc (MIT, bundled in `static/vendor`).
+* **📏 Measure**: click an object in one frame, step to another frame and click it again. The click
+  snaps to the blob centroid; the tool reports the shift (″ and pixels), time baseline, proper motion
+  (″/yr) and position angle, and warns when the shift is below half a pixel.
+* **★ Save candidate** stores the measured object as *your* unconfirmed candidate `PX-001`, `PX-002`…
+  in `data/candidates.json` (notes editable in the Candidates tab, one-click buttons in the "Try" row).
+  Nothing is labelled as a discovery: check Gaia/WISE overlays, several visits/arrays and FLAGS first.
 
-# DuckDB procesa y genera automáticamente:
-# → data/spherex_candidates.parquet (ordenado ZoneMap dec ASC, ra ASC)
-# → data/ingestion_status.json (progreso visible en /api/ingest/status)
-```
-
-Formatos soportados automáticamente: **FITS (simple + MEF)**, **Parquet**, **CSV**, **TSV**, **JSON**.
-
----
-
-## ✅ 4. Suite de Pruebas Automatizadas (40/40 PASS)
-
-```powershell
-# Backend (17 Pytest) — < 10 segundos
-python -m pytest -v
-
-# Frontend (23 Vitest) — < 10 segundos
-npm test -- --run
-
-# Compilación de producción (TypeScript estricto)
-npm run build
-```
-
-| Suite | Cobertura |
-|:---|:---|
-| `test_api.py` | 5 endpoints REST, payload < 50 KB, respuestas de error |
-| `test_engine.py` | Invariantes astrofísicos, Haversine, rechazo de bandas inválidas |
-| `test_parquet_pipeline.py` | Pipeline ZoneMap, benchmarks NASA, firma IR de Planeta X |
-| `test_security_and_astrometry.py` | SQLi, Header-Bomb FITS, sanitización de columnas, polos celestes |
-| `test_universal_ingestion.py` | Ingesta CSV flexible, búsqueda de cono en caliente |
-| `src/__tests__/` (Vitest) | Blink Comparator, 102 bandas, AllSkyMap, CoordinateSearch, integración |
-
----
-
-## ⚙️ 5. Variables de Entorno
-
-```ini
-# Límites locales (desarrollo)
-DUCKDB_THREADS=2
-DUCKDB_MAX_MEMORY=512MB
-
-# Producción en servidor (D4s_v7: 4 vCPUs, 16 GB RAM)
-DUCKDB_THREADS=4
-DUCKDB_MAX_MEMORY=4GB
-```
-
----
-
-## 🐳 6. Despliegue en Producción (Docker)
+Docker / any PaaS (Render, Railway, Fly.io, Hugging Face Spaces with Docker):
 
 ```bash
-# Construir y levantar con persistencia de datos
-docker compose -f docker-compose.prod.yml up -d --build
-
-# Verificar que el sistema está operativo
-curl http://localhost:8000/api/health
+docker build -t spherex-viewer . && docker run -p 8001:8001 spherex-viewer
 ```
 
-La imagen Docker multi-stage compila React 19 (Node 22-alpine) y empaqueta el backend Python 3.12-slim en un único contenedor que sirve la SPA estática directamente desde FastAPI — **cero VRAM, cero GPU, cero servicios externos**.
+Keep **one** gunicorn worker (jobs are kept in memory) with many threads.
+
+## How it works
+
+```
+browser ──/api/job?ra&dec&fov──► Flask
+                                  ├─ IRSA SIA  (every collection in config.json)
+                                  ├─ IRSA cutouts  <image>.fits?center=ra,dec&size=deg   (10 in parallel, disk cache)
+                                  ├─ per cutout: IMAGE − ZODI, mask FLAGS, reproject (astropy + reproject),
+                                  │              aperture photometry, wavelength from WCS-WAVE
+                                  └─ group into visits (gap > 30 d) → coadd per (visit, array)
+browser ◄── float32 frames + metadata (JSON) ── stretch, stacking, maths, overlays done client-side
+```
+
+API: `GET /api/job?ra&dec&fov&group=epoch|bin|exposure&bin_days&det=1,2,…` → `{id}`;
+`GET /api/job/<id>` → progress, then result; `GET /api/resolve?q=`; `GET /api/catalog/gaia|allwise|catwise?ra&dec&radius`;
+`GET /api/collections?refresh=1`.
+
+## Test offline
+
+`python -m tests.test_synthetic` builds fake SIA results and SPHEREx-like cutouts (a WISE 0855-like
+mover, a static star, a variable) and runs the whole pipeline and API.
+`python -m tests.serve_fake` serves the UI on port 8765 with that synthetic data.
+
+## Credits
+
+SPHEREx data: NASA/IPAC Infrared Science Archive. Gaia DR3 (ESA/DPAC), AllWISE and CatWISE2020 via
+CDS VizieR; Simbad and Aladin Lite by CDS Strasbourg. Built with Astropy, reproject and Plotly. Aladin Lite v3.8.2 (GPLv3, see `static/vendor/ALADIN-LICENSE.txt`) is bundled locally; sky-map tiles from IRSA's HiPS node are proxied and cached by the server at `/hips/irsa/…`.
+Not an official NASA product.
 
 ---
 
-## 🔬 7. Benchmarks Científicos Integrados
+## Resumen (español)
 
-El dataset base incluye 8 objetos de calibración verificados contra catálogos reales:
-
-| ID | Tipo | RA (E1) | Dec (E1) | Shift | Por qué es benchmark |
-|:---|:---|:---:|:---:|:---:|:---|
-| `SPHEREX_PX_001` | Planet X | 210.125° | −15.400° | **14.24"** | Paralaje hipotético en límite del Sistema Solar |
-| `SPHEREX_BARNARD` | Estrella | 269.452° | +4.693° | **5.15"** | Mayor movimiento propio del cielo (10.3"/año) |
-| `SPHEREX_EPS_INDI_B` | Enana Marrón | 331.044° | −56.783° | **2.16"** | Par binario T1+T6 ligado gravitacionalmente |
-| `SPHEREX_WISE_0855` | Enana Marrón | 133.795° | −7.245° | **4.05"** | Enana Y ultrafría: Teff ≈ 250 K |
-| `SPHEREX_RW_AUR` | Estrella T Tauri | 76.956° | +30.401° | **0.04"** | Absorción por disco protoplanetario |
-| `SPHEREX_R_DRA` | Estrella Mira | 248.168° | +66.755° | **0.04"** | Variable gigante roja pulsante |
-| `SPHEREX_CM_108` | Cometa | 140.200° | −45.000° | **42.38"** | Cometa rápido del Sistema Solar |
-| `SPHEREX_AS_304` | Asteroide | 310.800° | +12.500° | **32.40"** | Asteroide del Cinturón Principal |
-
----
-
-## 👥 Equipo
-
-Desarrollado para el **NASA Space Apps Challenge 2026**.  
-Arquitectura agéntica asistida por **Antigravity** (Google DeepMind) · Licencia Apache 2.0.
+Herramienta web pública: escribes coordenadas o el nombre de un objeto, descarga todas las
+imágenes SPHEREx de esa zona desde IRSA, las alinea y las reproduce como una animación
+("blink") para detectar objetos en movimiento y estrellas variables. Incluye apilado por
+detector, falso color infrarrojo, resta/suma de imágenes, espectros y curvas de luz al vuelo,
+superposición de Gaia DR3/CatWISE/AllWISE, banderas de contaminación, campo de visión
+ajustable y enlaces con coordenadas en la URL. Para nuevas entregas de datos basta con editar
+`config.json` (o dejar `auto_discover` activo).
