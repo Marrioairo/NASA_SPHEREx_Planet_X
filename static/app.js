@@ -24,6 +24,25 @@ const S = {
   measure: { on: false, pts: [], result: null }, stretch: null, aladin: null, job: null,
 };
 
+// ------------------------------------------------------------------ server location
+// The page normally talks to the server that served it. To use another server (e.g. the team's Azure VM)
+// open the page with ?api=http://<host>:8001 once (remembered), or ?api= (empty) to go back to local.
+const API_BASE = (() => {
+  const q = new URLSearchParams(location.search);
+  let v = "";
+  try {
+    if (q.has("api")) { v = q.get("api").trim(); if (v) localStorage.setItem("SPHEREx_API_BASE", v); else localStorage.removeItem("SPHEREx_API_BASE"); }
+    else v = localStorage.getItem("SPHEREx_API_BASE") || "";
+  } catch { v = q.get("api") || ""; }
+  return v.replace(/\/+$/, "");
+})();
+function apiURL(path) { return (path.startsWith("/api/") || path.startsWith("/hips/")) ? API_BASE + path : path; }
+function writeHeaders() {
+  const h = { "Content-Type": "application/json" };
+  try { const t = localStorage.getItem("SPHEREx_TOKEN"); if (t) h["X-Spherex-Token"] = t; } catch { /* no storage */ }
+  return h;
+}
+
 // ------------------------------------------------------------------ utilities
 const mjdToYear = (m) => 2000 + (m - 51544.5) / 365.25;
 const mjdToDate = (m) => new Date((m - 40587) * 864e5).toISOString().slice(0, 10);
@@ -131,11 +150,8 @@ function failView(title, msg) {
 }
 
 // ------------------------------------------------------------------ loading data
-const API_BASE = window.__API_BASE__ || localStorage.getItem("SPHEREX_API_BASE") || "";
-const apiUrl = (p) => (p.startsWith("http://") || p.startsWith("https://") ? p : (API_BASE + p));
-
 async function api(path) {
-  const r = await fetch(apiUrl(path));
+  const r = await fetch(apiURL(path));
   const j = await r.json();
   if (!r.ok || j.error) throw new Error(j.error || r.statusText);
   return j;
@@ -555,6 +571,7 @@ function interp(bins, wl) {
 }
 function drawSpectrum() {
   if (!S.result) return;
+  if (typeof Plotly === "undefined") { $("#spec-plot").innerHTML = "<div style='padding:20px;color:#94a3b8;font-size:13px'>Plotly chart offline (connect to internet for interactive spectra)</div>"; return; }
   const ms = measurements(), by = $("#sp-color").value, traces = [];
   const keys = [...new Set(ms.map((m) => (by === "epoch" ? m.epoch : m.detector)))].sort((a, b) => a - b);
   const epochDate = (k) => { const m = ms.find((x) => x.epoch === k); return m ? m.t_iso.slice(0, 10) : k; };
@@ -574,6 +591,7 @@ function drawSpectrum() {
 }
 function drawLightcurve() {
   if (!S.result) return;
+  if (typeof Plotly === "undefined") { $("#lc-plot").innerHTML = "<div style='padding:20px;color:#94a3b8;font-size:13px'>Plotly chart offline</div>"; return; }
   const ms = measurements(), norm = $("#lc-norm").checked, bins = binnedSpectrum(ms), traces = [];
   for (const d of [1, 2, 3, 4, 5, 6]) {
     const sel = ms.filter((m) => m.detector === d); if (!sel.length) continue;
@@ -598,7 +616,7 @@ function fillTable() {
 
 // ------------------------------------------------------------------ sky context (Aladin Lite)
 // "irsa:CDS/AllWISE/W2" → served through this app's /hips proxy; anything else is a CDS HiPS ID
-function hipsURL(v) { return v.startsWith("irsa:") ? `${location.origin}/hips/irsa/${v.slice(5)}` : v; }
+function hipsURL(v) { return v.startsWith("irsa:") ? `${API_BASE || location.origin}/hips/irsa/${v.slice(5)}` : v; }
 function initAladin() {
   if (S.aladin || S.aladinFailed) return;
   if (typeof A === "undefined") {
@@ -734,12 +752,14 @@ function renderCandidates() {
   list.querySelectorAll(".candcard").forEach((card) => {
     const c = S.cands.find((x) => x.id === card.dataset.id), ta = card.querySelector("textarea");
     ta.value = c.notes || "";
-    ta.addEventListener("change", () => fetch(apiUrl(`/api/candidates/${c.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ notes: ta.value }) }).then(() => { c.notes = ta.value; log("info", `${c.id}: notes saved`); }));
+    ta.addEventListener("change", () => fetch(apiURL(`/api/candidates/${c.id}`), { method: "PATCH", headers: writeHeaders(), body: JSON.stringify({ notes: ta.value }) }).then((r) => { if (!r.ok) throw new Error(r.status === 403 ? "this server needs a write token" : r.statusText); c.notes = ta.value; log("info", `${c.id}: notes saved`); }).catch((e) => log("error", `${c.id}: notes not saved — ${e.message}`)));
     card.querySelector('[data-act="open"]').addEventListener("click", () => openCandidate(c.id));
     const del = card.querySelector('[data-act="del"]');
     del.addEventListener("click", async () => {
       if (del.dataset.armed !== "1") { del.dataset.armed = "1"; del.textContent = "Click again to delete"; setTimeout(() => { del.dataset.armed = ""; del.textContent = "Delete"; }, 3000); return; }
-      await fetch(apiUrl(`/api/candidates/${c.id}`, { method: "DELETE" }); log("info", `${c.id} deleted`); loadCandidates();
+      const r = await fetch(apiURL(`/api/candidates/${c.id}`), { method: "DELETE", headers: writeHeaders() });
+      if (!r.ok) { log("error", `${c.id} not deleted — ${r.status === 403 ? "this server needs a write token" : r.statusText}`); return; }
+      log("info", `${c.id} deleted`); loadCandidates();
     });
   });
 }
@@ -767,11 +787,10 @@ async function saveCandidate() {
   const m = S.measure.result, g = S.result && S.result.grid;
   if (!g) return;
   const body = { ra: m ? m.ra : g.ra, dec: m ? m.dec : g.dec, fov: +$("#fov").value, detectors: [...S.dets].sort().join(","), mode: $("#mathmode").value, ...(m || {}) };
-  const r = await fetch(apiUrl("/api/candidates"), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-  const c = await r.json();
-  if (!r.ok) { log("error", `Could not save candidate: ${c.error || r.statusText}`); return; }
+  const r = await fetch(apiURL("/api/candidates"), { method: "POST", headers: writeHeaders(), body: JSON.stringify(body) });
+  const c = await r.json().catch(() => ({}));
+  if (!r.ok) { log("error", `Could not save candidate: ${c.error || (r.status === 403 ? "this server needs a write token" : r.statusText)}`); return; }
   const url = `${location.origin}${location.pathname}?ra=${c.ra}&dec=${c.dec}&fov=${body.fov}`;
-  fetch(apiUrl(`/api/candidates/${c.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status: "unconfirmed" }) });
   log("info", `Saved ${c.id} (unconfirmed) at ${sexa(c.ra, c.dec)} — ${url}`);
   $("#save-cand").disabled = true;
   await loadCandidates();
@@ -824,7 +843,8 @@ function stateParams() {
 }
 function updateURL() { if (!$("#ra").value) return; history.replaceState(null, "", `${location.pathname}?${stateParams()}`); updateShare(); }
 function updateShare() {
-  const url = `${location.origin}${location.pathname}?${stateParams()}`;
+  const sp = stateParams(); if (API_BASE) sp.set("api", API_BASE);
+  const url = `${location.origin}${location.pathname}?${sp}`;
   $("#share-url").value = url;
   $("#share-embed").value = `<iframe src="${url}&embed=1" width="640" height="760" style="border:0" title="SPHEREx Time-Domain Viewer"></iframe>`;
 }
@@ -879,7 +899,7 @@ function wire() {
   $$(".presets button[data-preset]").forEach((b) => b.addEventListener("click", async () => {
     const key = b.dataset.preset, p = PRESETS[key]; if (!p) return;
     $("#q").value = p.label; await resolveQuery(null, p);
-    if ($("#usebench").checked && S.bench[key]) loadBenchmark(key); else load();
+    if ($("#usebench").checked) loadBenchmark(key); else load();
   }));
   $("#measure").addEventListener("click", toggleMeasure);
   $("#cand-csv").addEventListener("click", () => exportCandidates("csv"));
@@ -969,4 +989,5 @@ $("#log-clear").addEventListener("click", () => { LOG.entries = []; LOG.unread =
 $("#log-copy").addEventListener("click", (e) => copy(LOG.entries.map((x) => `${x.t} ${x.level.toUpperCase()} ${x.msg}`).join("\n"), e.target));
 renderLog();
 wire();
+if (API_BASE) log("info", `Using server ${API_BASE} (open the page with ?api= to go back to this computer's server).`);
 (async () => { await loadTargets(); loadCandidates(); fromURL(); })();

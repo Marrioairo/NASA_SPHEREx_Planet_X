@@ -32,7 +32,6 @@
 
 <nav class="presets" aria-label="Test targets">
   <span>Try:</span>
-  <button data-preset="planet_x" class="cand" style="border-color:var(--accent);font-weight:600;color:var(--accent)">PX-001 (Planet X)</button>
   <button data-preset="barnard">Barnard's Star</button>
   <button data-preset="epsindib">ε Indi B</button>
   <button data-preset="wise0855">WISE 0855−0714</button>
@@ -74,6 +73,7 @@
       <input id="slider" type="range" min="0" max="0" value="0" aria-label="Frame">
       <label>Speed <input id="speed" type="range" min="1" max="12" value="3"> <output id="speed-out">3 fps</output></label>
       <button id="measure" title="Measure motion: click the object in one frame, step to another frame, click it again">📏 Measure</button>
+      <label title="Move the click to the star's light centroid (≤ 1.5 px). Shift+click places a point exactly."><input type="checkbox" id="snap" checked> snap</label>
       <button id="save-cand" title="Save the measured object (or the field centre) as your own unconfirmed candidate PX-###" disabled>★ Save candidate</button>
     </div>
 
@@ -183,6 +183,7 @@
     </div>
     <div class="panel" id="tab-candidates">
       <p class="note">Objects <b>you</b> flagged with 📏 Measure → ★ Save candidate. They are unconfirmed until checked: make sure the object is in several visits and arrays, is not a Gaia/WISE star with known proper motion, and has no FLAGS (ghost, streak, persistence…) at its position. Saved on the server in <span class="mono">data/candidates.json</span>.</p>
+      <div class="row"><button id="cand-csv">Export CSV</button><button id="cand-json">Export JSON</button></div>
       <div id="cand-list" class="cands"></div>
     </div>
     <div class="panel" id="tab-log">

@@ -2,14 +2,6 @@
   "_comment": "Challenge test targets. Positions are J2000 (epoch 2000) with proper motions in mas/yr; the viewer moves them to survey_epoch when 'follow proper motion' is on. Used by the page and by tools/build_benchmarks.py.",
   "survey_epoch": 2025.6,
   "targets": {
-    "planet_x": {
-      "label": "PX-001 (Planet X Candidate)",
-      "ra": 65.25,
-      "dec": 18.42,
-      "pmra": 14240.0,
-      "pmdec": -3200.0,
-      "fov": 5
-    },
     "barnard": {
       "label": "Barnard's Star",
       "ra": 269.452075,
@@ -17,14 +9,6 @@
       "pmra": -801.551,
       "pmdec": 10362.394,
       "fov": 5
-    },
-    "wise0855": {
-      "label": "WISE 0855-0714",
-      "ra": 133.795129,
-      "dec": -7.245147,
-      "pmra": -8118.0,
-      "pmdec": 680.0,
-      "fov": 6
     },
     "epsindib": {
       "label": "eps Indi B",
@@ -34,20 +18,28 @@
       "pmdec": -2538.3,
       "fov": 5
     },
+    "wise0855": {
+      "label": "WISE 0855-0714",
+      "ra": 133.795129,
+      "dec": -7.245147,
+      "pmra": -8118,
+      "pmdec": 680,
+      "fov": 6
+    },
     "rwaur": {
       "label": "RW Aurigae",
       "ra": 76.956417,
       "dec": 30.401408,
-      "pmra": 0.0,
-      "pmdec": 0.0,
+      "pmra": 0,
+      "pmdec": 0,
       "fov": 4
     },
     "rdra": {
       "label": "R Draconis",
       "ra": 248.167417,
       "dec": 66.755,
-      "pmra": 0.0,
-      "pmdec": 0.0,
+      "pmra": 0,
+      "pmdec": 0,
       "fov": 4
     }
   }
