@@ -1,0 +1,58 @@
+{
+  "task": "CONNECT_FRONTEND_TO_AZURE_BACKEND",
+  "version": "1.0.0",
+  "target_agent": "Claude Code",
+  "project": "NASA Space Apps 2026 — Planet X and SPHEREx",
+  "team": "krishna X space",
+  "context": {
+    "architecture": "Distributed Hybrid",
+    "backend_server": {
+      "host": "Microsoft Azure VM (vm-NASA-web)",
+      "public_ip": "52.246.252.154",
+      "port": 8001,
+      "base_url": "http://52.246.252.154:8001",
+      "health_endpoint": "http://52.246.252.154:8001/api/health",
+      "cors": "Enabled (*)"
+    },
+    "frontend_client": {
+      "environment": "Teammate PC (Claude Code)",
+      "goal": "Launch and preview the web interface locally while routing all astronomical data, WCS reprojections, and photometry queries to Carlos's Azure backend."
+    }
+  },
+  "instructions_for_claude_code": [
+    {
+      "step": 1,
+      "name": "Configure API Base in app.js",
+      "action": "Ensure static/app.js routes all API calls to the Azure backend. Set API_BASE = window.__API_BASE__ || localStorage.getItem('SPHEREx_API_BASE') || 'http://52.246.252.154:8001';"
+    },
+    {
+      "step": 2,
+      "name": "Ensure Planet X Preset is Active",
+      "action": "Verify static/targets.json has 'planet_x' with ra: 65.25, dec: 18.42, pmra: 14240, pmdec: -3200, fov: 5, and static/index.html has <button data-preset='planet_x' class='cand'>PX-001 (Planet X)</button>."
+    },
+    {
+      "step": 3,
+      "name": "Launch Local Web Server",
+      "command_options": [
+        "python app.py",
+        "python -m http.server 8001 --directory static",
+        "npx serve static"
+      ],
+      "access_url": "http://localhost:8001/?api=http://52.246.252.154:8001"
+    },
+    {
+      "step": 4,
+      "name": "Verification Checklist",
+      "checks": [
+        "Click 'PX-001 (Planet X)': Blink animation plays on top canvas, deep false-color RGB renders on bottom canvas.",
+        "Click '📏 Measure': Click two points on different epochs to calculate velocity (arcsec/yr) and position angle.",
+        "Click '★ Save candidate': Successfully persists candidate to Azure backend.",
+        "Inspect Network tab in DevTools: Requests to /api/job and /api/catalog succeed with HTTP 200 from http://52.246.252.154:8001."
+      ]
+    }
+  ],
+  "direct_cloud_fallback": {
+    "description": "If the teammate does not want to run any local server, they can simply navigate directly to Carlos's live cloud deployment:",
+    "direct_url": "http://52.246.252.154:8001"
+  }
+}
