@@ -36,7 +36,18 @@ const API_BASE = (() => {
     if (q.has("api")) { v = q.get("api").trim(); if (v) localStorage.setItem("SPHEREx_API_BASE", v); else localStorage.removeItem("SPHEREx_API_BASE"); }
     else v = localStorage.getItem("SPHEREx_API_BASE") || window._API_BASE_ || "";
   } catch { v = q.get("api") || window._API_BASE_ || ""; }
-  return v.replace(/\/+$/, "");
+  v = v.replace(/\/+$/, "");
+  // Safety guard: if page is on HTTPS, never call unencrypted HTTP API_BASE (avoids Mixed Content browser blocks)
+  if (location.protocol === "https:" && v.startsWith("http://")) {
+    v = "";
+    try { localStorage.removeItem("SPHEREx_API_BASE"); } catch {}
+  }
+  // Safety guard: if API_BASE points to this same host, clear it so browser uses relative paths cleanly
+  if (v && (v === location.origin || v.includes(location.hostname))) {
+    v = "";
+    try { localStorage.removeItem("SPHEREx_API_BASE"); } catch {}
+  }
+  return v;
 })();
 function apiURL(path) { return (path.startsWith("/api/") || path.startsWith("/hips/")) ? API_BASE + path : path; }
 function writeHeaders() {
