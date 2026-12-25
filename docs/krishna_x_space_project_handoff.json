@@ -16,7 +16,7 @@
       "public_ip": "52.246.252.154",
       "fqdn": "krishnaxspace.westus2.cloudapp.azure.com",
       "ssl_tls": "Let's Encrypt TLS 1.3 Active (Automated 301 HTTPS redirection from port 80)",
-      "internal_service": "Gunicorn 2 workers, 16 threads (32 concurrent), bound to 127.0.0.1:8001"
+      "internal_service": "Gunicorn 1 worker, 32 threads, bound to 127.0.0.1:8001"
     },
     "target_awards": [
       "Best Use of Science",
@@ -385,7 +385,7 @@
     },
     {
       "question": "How does your cloud deployment handle security and high concurrency?",
-      "answer": "We run on an Azure Linux VM with Nginx terminating TLS 1.3 and reverse-proxying strictly to 127.0.0.1:8001. Public port 8001 is closed in the Azure NSG, blocking port-scanning bots. Gunicorn runs 2 workers with 16 threads each (32 concurrent connections), backed by an atomic file persistence layer with automated backup (candidates.backup.json) and Kubernetes-ready /healthz probes."
+      "answer": "We run on an Azure Linux VM with Nginx terminating TLS 1.3 and reverse-proxying strictly to 127.0.0.1:8001. Public port 8001 is closed in the Azure NSG, blocking port-scanning bots. Gunicorn runs 1 worker with 32 threads (jobs live in the memory of that process), backed by an atomic file persistence layer with automated backup (candidates.backup.json) and Kubernetes-ready /healthz probes."
     }
   ]
 }

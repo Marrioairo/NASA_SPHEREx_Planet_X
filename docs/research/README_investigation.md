@@ -68,10 +68,10 @@ El reto menciona explícitamente el **Blink Comparator** como técnica central. 
 | **Apertura del telescopio** | 20 cm |
 | **Rango espectral** | 0.75 – 5.0 µm (NIR) |
 | **Bandas espectrales** | **102 bandas contiguas** |
-| **Resolución espectral (R)** | ≈41 (0.75–2.42 µm) · ≈135 (2.42–5.0 µm) |
+| **Resolución espectral (R)** | ≈35–42 (0.75–3.82 µm) · ≈112 (3.83–4.41 µm) · ≈129 (4.42–5.0 µm) |
 | **Cobertura** | Todo el cielo cada 6 meses |
 | **Mapas completos planificados** | 4 durante la misión |
-| **Objetos catalogados** | >1 billón |
+| **Objetos catalogados** | >1000 millones |
 | **Detectores** | Teledyne H2RG HgCdTe con **Linear Variable Filters (LVF)** |
 | **Archivo principal** | IRSA/IPAC — [irsa.ipac.caltech.edu](https://irsa.ipac.caltech.edu/Missions/spherex.html) |
 
@@ -81,7 +81,7 @@ Los **LVF (Linear Variable Filters)** permiten obtener un **espectro de baja res
 
 - 🕵️ **Discriminar enanas marrones frías** (T/Y dwarfs) de estrellas de fondo mediante su firma espectral única.
 - ❄️ **Identificar hielos** (H₂O, CO₂, CO) en regiones oscuras donde puede esconderse un TNO.
-- 🌌 **Medir redshifts fotométricos** de >1 billón de galaxias como subproducto.
+- 🌌 **Medir redshifts fotométricos** de cientos de millones de galaxias como subproducto.
 
 ---
 
@@ -91,15 +91,15 @@ Las 102 bandas se distribuyen sobre **6 filtros LVF contiguos**. La siguiente ta
 
 | Filtro LVF | Rango (µm) | Resolución R | Ciencia principal |
 |:---:|:---:|:---:|:---|
-| **LVF1** | 0.75 – 1.10 | ≈41 | Estrellas tempranas, polvo circumestelar |
-| **LVF2** | 1.10 – 1.60 | ≈41 | Poblaciones estelares, galaxias z~1–2 |
-| **LVF3** | 1.60 – 2.42 | ≈41 | 🧊 Hielos (H₂O, CO₂), galaxias z~2–4 |
-| **LVF4** | 2.42 – 3.50 | ≈135 | Polvo interestelar, AGN |
-| **LVF5** | 3.50 – 4.50 | ≈135 | 🌙 Hielos complejos, **enanas marrones frías** |
-| **LVF6** | 4.50 – 5.00 | ≈135 | CO molecular, **objetos muy fríos (T/Y dwarfs)** |
+| **LVF1** | 0.75 – 1.10 | ≈39 | Estrellas tempranas, polvo circumestelar |
+| **LVF2** | 1.10 – 1.64 | ≈41 | Poblaciones estelares, galaxias z~1–2 |
+| **LVF3** | 1.64 – 2.42 | ≈41 | 🧊 Hielos (H₂O, CO₂), galaxias z~2–4 |
+| **LVF4** | 2.42 – 3.82 | ≈35 | Polvo interestelar, AGN |
+| **LVF5** | 3.82 – 4.42 | ≈112 | 🌙 Hielos complejos, **enanas marrones frías** |
+| **LVF6** | 4.42 – 5.00 | ≈129 | CO molecular, **objetos muy fríos (T/Y dwarfs)** |
 
 > [!NOTE]
-> La distribución exacta de las 102 bandas entre filtros está en los productos de calibración de IRSA. Verificar tabla `spherex.artifact` para parámetros instrumentales por banda específica.
+> La distribución exacta de las 102 bandas entre filtros está en los productos de calibración de IRSA. La tabla oficial DR1 está copiada en `data/spectral_channels.json`.
 
 ### Firmas espectrales clave para detección de candidatos
 
@@ -183,8 +183,8 @@ Cloud AWS S3: s3://nasa-irsa-spherex
 | Tabla | Descripción |
 |:---|:---|
 | `spherex.artifact` | Productos individuales (imágenes, cubos, calibración) |
-| `spherex.observation` | Metadatos de observación (época MJD, pointing RA/Dec, banda) |
-| **JOIN** | `artifact.obs_id = observation.obs_id` |
+| `spherex.plane` | Huella en el cielo (`poly`), época MJD (`time_bounds_lower`) y banda (`energy_bandpassname`) |
+| **JOIN** | `artifact.planeid = plane.planeid` |
 
 #### Releases de datos
 
@@ -201,14 +201,11 @@ from pyvo.dal import TAPService
 
 tap = TAPService("https://irsa.ipac.caltech.edu/TAP")
 result = tap.search("""
-    SELECT a.uri, o.ra, o.dec, o.mjd, o.bandpass
+    SELECT a.uri, p.time_bounds_lower, p.energy_bandpassname
     FROM spherex.artifact AS a
-    JOIN spherex.observation AS o ON a.obs_id = o.obs_id
-    WHERE CONTAINS(
-        POINT('ICRS', o.ra, o.dec),
-        CIRCLE('ICRS', 133.786245, -7.244372, 0.1)
-    ) = 1
-    ORDER BY o.mjd ASC
+    JOIN spherex.plane AS p ON a.planeid = p.planeid
+    WHERE 1 = CONTAINS(POINT('ICRS', 133.7951, -7.2451), p.poly)
+    ORDER BY p.time_bounds_lower ASC
 """)
 ```
 

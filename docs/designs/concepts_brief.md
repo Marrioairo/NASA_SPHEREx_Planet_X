@@ -1,4 +1,6 @@
 # CONCEPTS BRIEF — NASA SPHEREx & Planet X Temporal Visualizer
+> **Documento histórico** del prototipo archivado en `archive/legacy_fastapi_react/`. El producto actual está en `README.md`.
+
 **Misión:** NASA Space Apps Challenge 2026 — SPHEREx & Planet X Explorer  
 **Estatus:** Certified Baseline (v1.4.1-local)  
 **Metodología:** Elephant-Goldfish Model (EGM) Spec-First & Modern Web Guidance 1.0  
@@ -8,7 +10,7 @@
 ## 1. Declaración del Problema y Objetivos
 - **Problema Científico:** Detección de objetos transneptunianos (Planeta Nueve / Planeta X), enanas marrones frías (Y/T), asteroides y cometas analizando la variación temporal entre épocas de observación (Época 1 vs Época 2, separación de 6 meses) del telescopio espacial SPHEREx.
 - **Invariantes Astrofísicos:**
-  1. *Paralaje Orbital de Planeta X:* $\Delta\theta \approx 10 - 20\text{ arcsec}$ debido al movimiento de 2 AU de la Tierra en 6 meses.
+  1. *Paralaje Orbital de Planeta X:* $\Delta\theta \approx 206265 \times 2/d_{\text{AU}}$, es decir $\approx 1375\text{ arcsec}$ a 300 AU y $516$ a 800 AU, debido al movimiento de 2 AU de la Tierra en 6 meses.
   2. *Espectro Fotométrico de 102 Bandas ($0.75 - 5.0\,\mu\text{m}$):*
      - Planeta X: nulo en óptico ($<0.9\,\mu\text{m}$) con fuerte emisión térmica infrarroja ($4.0 - 5.0\,\mu\text{m}$).
      - Enanas marrones frías: marcadas líneas de absorción de metano ($\text{CH}_4$) en $1.6\,\mu\text{m}$ y $3.3\,\mu\text{m}$.

@@ -1,4 +1,4 @@
-// Simulated-field test of the moving-object finder:  node tests/movers_sim.js
+// Simulated-field test of the moving-object finder:  node tests/movers_sim.js [stars per field, default 80] [fields, default 20]
 const MF = require("../static/movers.js");
 function rng(seed) { let s = seed >>> 0; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); }
 function gauss(r) { let u = 0, v = 0; while (!u) u = r(); v = r(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
@@ -27,9 +27,9 @@ function field(seed, NST = 80) {
   });
   return { imgs, times, nx, ny, movers };
 }
-let found = { "WISE0855-like": 0, "Barnard-like (saturated)": 0, faint: 0 }, fp = 0, N = 20, speedErr = [];
+let found = { "WISE0855-like": 0, "Barnard-like (saturated)": 0, faint: 0 }, fp = 0, NST = +process.argv[2] || 80, N = +process.argv[3] || 20, speedErr = [];
 for (let seed = 1; seed <= N; seed++) {
-  const f = field(seed), res = MF.findMovers(f.imgs, f.times, f.nx, f.ny);
+  const f = field(seed, NST), res = MF.findMovers(f.imgs, f.times, f.nx, f.ny);
   for (const m of res.movers) {
     const truth = f.movers.find((t) => Math.hypot(t.x - m.a.x, t.y - m.a.y) < 1.2);
     if (truth) { found[truth.name]++; speedErr.push(Math.abs(m.d - Math.hypot(truth.vx, truth.vy)) / Math.hypot(truth.vx, truth.vy)); }
@@ -37,5 +37,5 @@ for (let seed = 1; seed <= N; seed++) {
   }
 }
 console.log("found per mover (of", N, "fields):", found);
-console.log("false positives total:", fp, `(${(fp / N).toFixed(2)} per field, 81 static stars each)`);
+console.log("false positives total:", fp, `(${(fp / N).toFixed(2)} per field, ${NST + 1} static stars each)`);
 console.log("median speed error:", (speedErr.sort((a, b) => a - b)[speedErr.length >> 1] * 100).toFixed(1) + "%");

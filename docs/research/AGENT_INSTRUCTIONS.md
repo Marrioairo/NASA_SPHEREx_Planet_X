@@ -20,9 +20,9 @@ En cada tarea o documento que generes, debes alternar entre dos roles mentales:
 - **Regla:** Mantén la trazabilidad absoluta a fuentes oficiales de la NASA, IRSA/IPAC, ESA Gaia y CSA.
 - **Invariantes:**
   - SPHEREx mapea en **102 bandas NIR** (0.75 a 5.0 µm) usando filtros **LVF** (Linear Variable Filters).
-  - La resolución espectral es $R \approx 41$ ($0.75-2.42\,\mu\text{m}$) y $R \approx 135$ ($2.42-5.0\,\mu\text{m}$).
+  - La resolución espectral es $R \approx 35-42$ ($0.75-3.82\,\mu\text{m}$), $R \approx 112$ ($3.82-4.42\,\mu\text{m}$) y $R \approx 129$ ($4.42-5.0\,\mu\text{m}$).
   - El benchmark empírico confirmado es **WISE J0855-0714** (Y4 brown dwarf, $\text{RA}=133.786245^\circ$, $\text{Dec}=-7.244372^\circ$).
-  - Las consultas a IRSA se rigen por **TAP (ADQL)** sobre tablas `spherex.artifact` y `spherex.observation`.
+  - Las consultas a IRSA se rigen por **TAP (ADQL)** sobre tablas `spherex.artifact` y `spherex.plane` (unidas por `planeid`).
 - **Prohibición:** Nunca alteres datos observacionales ni inventes parámetros orbitales o especificaciones de telescopios.
 
 ### 🐟 El Pez Dorado (Auditor Imparcial y Crítico / Zero-Prior-Context)

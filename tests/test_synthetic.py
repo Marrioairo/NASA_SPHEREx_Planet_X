@@ -303,5 +303,21 @@ def main():
     print("OK")
 
 
+def test_full_pipeline(monkeypatch):
+    """The whole simulated run under pytest; monkeypatch puts the real network functions and settings back."""
+    import deepcube as dc
+    monkeypatch.setattr(sx, "http_get", sx.http_get)
+    monkeypatch.setattr(sx.CACHE, "root", sx.CACHE.root)
+    monkeypatch.setattr(sx.CFG, "collections", sx.CFG.collections)
+    monkeypatch.setitem(sx.CFG.data, "auto_discover", False)
+    monkeypatch.setattr(dc, "_http_range", dc._http_range)
+    monkeypatch.setattr(dc, "CACHE", dc.CACHE)
+    sx._record_sia_success()
+    try:
+        main()
+    finally:
+        sx._record_sia_success()
+
+
 if __name__ == "__main__":
     main()

@@ -3,10 +3,12 @@
 Run locally:   run_windows.bat  /  ./run_linux_mac.sh   (or: pip install -r requirements.txt && python app.py) → http://localhost:8001
 Production:    gunicorn -w 1 --threads 16 -b 0.0.0.0:8001 app:app   (see Dockerfile)
 """
+import hmac
 import json
 import math
 import os
 import re
+import shutil
 import threading
 import time
 
@@ -30,7 +32,7 @@ def cors(resp):  # allow embedding / calling the API from other sites (incl. pre
 
 
 def _write_allowed():
-    return not WRITE_TOKEN or request.headers.get("X-Spherex-Token", "") == WRITE_TOKEN
+    return not WRITE_TOKEN or hmac.compare_digest(request.headers.get("X-Spherex-Token", "").encode(), WRITE_TOKEN.encode())
 
 
 @app.get("/")
@@ -196,7 +198,7 @@ def hips_proxy(root, path):
 
 
 BENCH_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "benchmarks")
-CAND_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "candidates.json")
+CAND_FILE = os.environ.get("SPHEREX_CANDIDATES_FILE") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "candidates.json")
 CAND_LOCK = threading.Lock()
 
 
@@ -220,19 +222,44 @@ def get_benchmark(key):
 
 
 def _load_cands():
-    try:
-        with open(CAND_FILE) as f:
-            return json.load(f)
-    except (FileNotFoundError, ValueError):
-        return []
+    for path in (CAND_FILE, CAND_FILE + ".backup"):  # the backup is used if the file is missing or damaged
+        try:
+            with open(path, encoding="utf-8") as f:
+                return json.load(f)
+        except (FileNotFoundError, ValueError):
+            continue
+    return []
 
 
 def _save_cands(c):
     os.makedirs(os.path.dirname(CAND_FILE), exist_ok=True)
     tmp = CAND_FILE + ".tmp"
-    with open(tmp, "w") as f:
+    with open(tmp, "w", encoding="utf-8") as f:
         json.dump(c, f, indent=1)
     os.replace(tmp, CAND_FILE)
+    try:
+        shutil.copyfile(CAND_FILE, CAND_FILE + ".backup")
+    except OSError as e:
+        app.logger.warning("candidates backup not written: %s", e)
+
+
+CAND_NUMBERS = ("fov", "rate_arcsec_yr", "pmra_mas_yr", "pmdec_mas_yr", "pa_deg", "sep_arcsec", "dt_yr")
+CAND_TEXTS = {"date1": 40, "date2": 40, "detectors": 40, "mode": 40, "url": 500, "notes": 2000}
+
+
+def _clean_candidate(d):
+    """Only the known fields, numbers as numbers and texts cut to a sensible length."""
+    out = {}
+    for k in CAND_NUMBERS:
+        if d.get(k) is not None:
+            v = float(d[k])
+            if not math.isfinite(v):
+                raise ValueError(k)
+            out[k] = v
+    for k, n in CAND_TEXTS.items():
+        if d.get(k) is not None:
+            out[k] = str(d[k])[:n]
+    return out
 
 
 @app.route("/api/candidates", methods=["GET", "POST"])
@@ -247,12 +274,14 @@ def candidates():
         d = request.get_json(force=True, silent=True) or {}
         try:
             ra, dec = float(d["ra"]) % 360, float(d["dec"])
+            if not (math.isfinite(ra) and -90 <= dec <= 90):
+                raise ValueError("ra/dec")
+            extra = _clean_candidate(d)
         except (KeyError, TypeError, ValueError):
-            return jsonify(error="ra and dec required"), 400
+            return jsonify(error="ra and dec (degrees) required; the other measurements must be numbers"), 400
         n = 1 + max([int(c["id"].split("-")[1]) for c in cands if c.get("id", "").startswith("PX-")] or [0])
-        keep = ("fov", "rate_arcsec_yr", "pmra_mas_yr", "pmdec_mas_yr", "pa_deg", "sep_arcsec", "dt_yr", "date1", "date2", "detectors", "mode", "url", "notes")
         c = dict(id=f"PX-{n:03d}", status="unconfirmed", created=time.strftime("%Y-%m-%d %H:%M"), ra=round(ra, 6), dec=round(dec, 6),
-                 **{k: d.get(k) for k in keep if k in d})
+                 **extra)
         cands.append(c)
         _save_cands(cands)
         return jsonify(c)
@@ -271,16 +300,21 @@ def candidate(cid):
             cands.remove(c)
         else:
             d = request.get_json(force=True, silent=True) or {}
-            for k in ("notes", "status"):
+            for k, n in (("notes", 2000), ("status", 40)):
                 if k in d:
-                    c[k] = str(d[k])[:2000]
+                    c[k] = str(d[k])[:n]
         _save_cands(cands)
         return jsonify(ok=True)
 
 
+@app.get("/healthz")
+@app.get("/readyz")
 @app.get("/api/health")
 def health():
-    return jsonify(ok=True, collections=sx.CFG.collections)
+    bench = [f for f in os.listdir(BENCH_DIR) if f.endswith(".json")] if os.path.isdir(BENCH_DIR) else []
+    cb = sx.sia_circuit_status()
+    return jsonify(ok=True, status="healthy", collections=sx.CFG.collections, benchmarks_available=len(bench),
+                   writes_protected=bool(WRITE_TOKEN), circuit_breaker={k: cb[k] for k in ("state", "failures", "last_error")})
 
 
 if __name__ == "__main__":

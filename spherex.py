@@ -13,6 +13,7 @@ Pipeline for one request (ra, dec, fov):
 from __future__ import annotations
 
 import base64
+import bisect
 import concurrent.futures as cf
 import hashlib
 import io
@@ -258,16 +259,50 @@ def b64_u8(a):
     return base64.b64encode(np.ascontiguousarray(a, dtype=np.uint8).tobytes()).decode()
 
 
-# ----------------------------------------------------------------------------- SIA
+# ----------------------------------------------------------------------------- SIA & circuit breaker
+# When every release fails because the archive is busy or down, stop asking for a short while: users get the
+# saved searches (or the DR1 cube) at once instead of tying up a worker thread on time-outs.
+_SIA_CIRCUIT = {
+    "state": "CLOSED",      # "CLOSED" (normal), "OPEN" (do not ask), "HALF-OPEN" (cool-down over: try again)
+    "failures": 0,
+    "last_failure": 0.0,
+    "cooldown_sec": 30.0,
+    "last_error": None,
+}
+_CIRCUIT_LOCK = threading.Lock()
+
+
+def sia_circuit_status():
+    with _CIRCUIT_LOCK:
+        if _SIA_CIRCUIT["state"] == "OPEN" and time.time() - _SIA_CIRCUIT["last_failure"] > _SIA_CIRCUIT["cooldown_sec"]:
+            _SIA_CIRCUIT["state"] = "HALF-OPEN"
+        return dict(_SIA_CIRCUIT)
+
+
+def _record_sia_failure(err_msg):
+    with _CIRCUIT_LOCK:
+        _SIA_CIRCUIT.update(state="OPEN", failures=_SIA_CIRCUIT["failures"] + 1, last_failure=time.time(),
+                            last_error=str(err_msg)[:200])
+
+
+def _record_sia_success():
+    with _CIRCUIT_LOCK:
+        _SIA_CIRCUIT.update(state="CLOSED", failures=0, last_error=None)
+
+
 def sia_query(ra, dec, radius_deg=1.0 / 3600):
     """Return a list of exposures (dicts) overlapping (ra, dec) in all collections."""
-    cols = list(CFG.discover())
+    circuit = sia_circuit_status()
+    is_open = circuit["state"] == "OPEN"
+    cols = list(CFG.collections if is_open else CFG.discover())
     out, seen = [], set()
 
     def fetch(coll):
         url = (f"{CFG['sia_url']}?COLLECTION={coll}"
                f"&POS=CIRCLE+{ra:.7f}+{dec:.7f}+{radius_deg:.7f}&RESPONSEFORMAT=VOTABLE")
         try:
+            if is_open:
+                raise RuntimeError(f"archive busy, not asked again yet: {circuit['last_error']}")
             raw = http_get(url, timeout=(10, CFG.data.get("sia_timeout_s", 45)),
                            retries=CFG.data.get("sia_retries", 2), cache=True,
                            max_age=CFG.data.get("sia_cache_hours", 3) * 3600)
@@ -284,6 +319,12 @@ def sia_query(ra, dec, radius_deg=1.0 / 3600):
     # all releases at once: one slow or failing release (e.g. a 502 from IRSA) no longer blocks the others
     with ThreadPoolExecutor(max_workers=max(1, len(cols))) as ex:
         answers = list(ex.map(fetch, cols))
+    if not is_open:
+        errs = [err for _, err in answers]
+        if any(e is None for e in errs):  # at least one release answered: the archive is up
+            _record_sia_success()
+        elif errs and all(is_retryable_error(e) for e in errs):
+            _record_sia_failure(errs[0])
     LAST_SIA.clear()
     for coll, (tab, err) in zip(cols, answers):  # config order = newest release first wins duplicates
         if tab is None:
@@ -577,20 +618,32 @@ def robust_stats(a):
 N_CHANNELS = 17  # per detector array (SPHEREx linear-variable filters: 6 × 17 = 102 channels)
 
 
+def _load_channels():
+    """Official DR1 channel table: {detector: [17 rows]}. The channels are NOT evenly spaced in every array."""
+    with open(os.path.join(HERE, "data", "spectral_channels.json"), encoding="utf-8") as f:
+        rows = json.load(f)["channels"]
+    out = {}
+    for r in sorted(rows, key=lambda r: (r["detector"], r["channel"])):
+        out.setdefault(r["detector"], []).append(r)
+    assert len(out) == 6 and all(len(v) == N_CHANNELS for v in out.values()), "bad spectral_channels.json"
+    return out
+
+
+CHANNELS = _load_channels()
+# neighbouring channels overlap by a few nm: the border is the middle of the overlap
+_CHANNEL_EDGES = {d: [0.5 * (a["wl_max"] + b["wl_min"]) for a, b in zip(v[:-1], v[1:])] for d, v in CHANNELS.items()}
+
+
 def channel_of(det, wl_um):
-    """Spectral channel (0–16) of a wavelength inside a detector's band (channels equally spaced in log λ)."""
-    rng = CFG["detectors"].get(str(det))
-    if rng is None or wl_um is None or not np.isfinite(wl_um):
+    """Spectral channel (0–16) of a wavelength inside a detector's band (official DR1 channel limits)."""
+    edges = _CHANNEL_EDGES.get(int(det))
+    if edges is None or wl_um is None or not np.isfinite(wl_um):
         return None
-    lo, hi = rng["min_um"], rng["max_um"]
-    f = math.log(wl_um / lo) / math.log(hi / lo)
-    return int(min(N_CHANNELS - 1, max(0, math.floor(f * N_CHANNELS))))
+    return bisect.bisect_right(edges, wl_um)
 
 
 def channel_center(det, ch):
-    rng = CFG["detectors"][str(det)]
-    lo, hi = rng["min_um"], rng["max_um"]
-    return float(lo * (hi / lo) ** ((ch + 0.5) / N_CHANNELS))
+    return CHANNELS[int(det)][ch]["wl"]
 
 
 def coadd(items):
@@ -791,8 +844,7 @@ def run_cube(job, reason=None):
                              n_exp=1, t_mjd=t_rel, sigma=sig, median=med, data=b64_f32(img), badfrac=b64_u8(badu8)))
         var = np.full(img.shape, 0.0, np.float32)
         flux, ferr, apbad = aperture_phot(img, var, bad, cx, cy, r_ap=3.0, r_in=6.0, r_out=10.0)
-        rng = CFG["detectors"][str(det)]
-        width = float(wl[k]) * ((rng["max_um"] / rng["min_um"]) ** (1.0 / N_CHANNELS) - 1)
+        width = CHANNELS[det][ch]["bandwidth"]
         exposures.append(dict(obs_id=f"DR1 cube tile {cube['tile']} · plane {k + 1}", collection="spherex_dr1 all-sky cube",
                               t_mjd=t_rel, t_iso=Time(t_rel, format="mjd").isot[:10], detector=det,
                               wavelength_um=float(wl[k]), bandwidth_um=width, flux=flux, flux_err=ferr, center_flags=[],

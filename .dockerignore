@@ -1,0 +1,8 @@
+.git
+.venv
+archive
+cache
+docs
+node_modules
+**/__pycache__
+data/candidates.json*

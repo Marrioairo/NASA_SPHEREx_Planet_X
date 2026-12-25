@@ -1,3 +1,6 @@
+# Template used behind nginx (deploy/nginx_spherex.conf). deploy/azure_setup.sh writes an equivalent unit.
+# The write token is NOT stored here: it lives in /etc/spherex-viewer.env (root only, mode 600), one line:
+#   SPHEREX_WRITE_TOKEN=<long random secret>      e.g. from: openssl rand -hex 32
 [Unit]
 Description=SPHEREx Time-Domain Viewer
 After=network-online.target
@@ -6,9 +9,9 @@ Wants=network-online.target
 [Service]
 User=azureuser
 WorkingDirectory=/home/azureuser/spherexview
-Environment=PORT=8001
-Environment=SPHEREX_WRITE_TOKEN=krishna2026
-ExecStart=/home/azureuser/spherexview/.venv/bin/gunicorn -w 2 --threads 16 --timeout 180 -b 127.0.0.1:8001 app:app
+EnvironmentFile=/etc/spherex-viewer.env
+# exactly ONE worker: jobs are kept in the memory of the process (more users → more threads)
+ExecStart=/home/azureuser/spherexview/.venv/bin/gunicorn -w 1 --threads 32 --timeout 300 -b 127.0.0.1:8001 app:app
 Restart=always
 RestartSec=3
 
