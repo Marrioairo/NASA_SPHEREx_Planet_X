@@ -10,3 +10,6 @@ data/candidates.json
 data/spherex_candidates.parquet
 docs/research/audit_new_upload/
 docs/research/audit_user_upload/
+data/candidates.json.backup
+archive/**/data/
+!archive/legacy_fastapi_react/data/ingestion_status.json

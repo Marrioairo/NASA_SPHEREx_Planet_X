@@ -127,8 +127,9 @@
       "detectors": "Teledyne H2RG HgCdTe arrays con Linear Variable Filters (LVF)",
       "wavelength_range_um": [0.75, 5.0],
       "spectral_resolution": {
-        "R_0.75_2.42um": 41,
-        "R_2.42_5.0um": 135,
+        "R_0.75_3.82um": "35-42",
+        "R_3.82_4.42um": 112,
+        "R_4.42_5.0um": 129,
         "R_range_approx": [35, 130]
       },
       "sky_coverage": "Todo el cielo cada 6 meses",
@@ -139,14 +140,14 @@
       "count": 102,
       "distribution": "Bandas contiguas NIR distribuidas sobre 6 filtros LVF",
       "science_per_range": {
-        "LVF1_0.75_1.10um": {"R": 41, "science": "Estrellas tempranas, polvo circumestelar"},
-        "LVF2_1.10_1.60um": {"R": 41, "science": "Poblaciones estelares, galaxias z~1-2"},
-        "LVF3_1.60_2.42um": {"R": 41, "science": "Hielos H2O/CO2, galaxias z~2-4"},
-        "LVF4_2.42_3.50um": {"R": 135, "science": "Polvo interestelar, AGN"},
-        "LVF5_3.50_4.50um": {"R": 135, "science": "Hielos complejos, enanas marrones frías"},
-        "LVF6_4.50_5.00um": {"R": 135, "science": "CO, objetos muy fríos (T/Y dwarfs)"}
+        "LVF1_0.75_1.10um": {"R": 39, "science": "Estrellas tempranas, polvo circumestelar"},
+        "LVF2_1.10_1.64um": {"R": 41, "science": "Poblaciones estelares, galaxias z~1-2"},
+        "LVF3_1.64_2.42um": {"R": 41, "science": "Hielos H2O/CO2, galaxias z~2-4"},
+        "LVF4_2.42_3.82um": {"R": 35, "science": "Polvo interestelar, AGN"},
+        "LVF5_3.82_4.42um": {"R": 112, "science": "Hielos complejos, enanas marrones frías"},
+        "LVF6_4.42_5.00um": {"R": 129, "science": "CO, objetos muy fríos (T/Y dwarfs)"}
       },
-      "caveat": "La distribución exacta de las 102 bandas entre filtros está en los productos de calibración de IRSA. Verificar spherex.artifact."
+      "caveat": "La distribución exacta de las 102 bandas entre filtros está en los productos de calibración de IRSA. Tabla oficial DR1 copiada en data/spectral_channels.json."
     },
     "detection_methods": {
       "primary": "Blink Comparator digital multi-época",
@@ -178,8 +179,8 @@
       "sia_collection_discovery": "GET https://irsa.ipac.caltech.edu/SIA/capabilities",
       "cloud_bucket": "s3://nasa-irsa-spherex",
       "http_browse": "https://irsa.ipac.caltech.edu/ibe/data/spherex/",
-      "main_tables": ["spherex.artifact", "spherex.observation"],
-      "join_pattern": "spherex.artifact JOIN spherex.observation ON artifact.obs_id = observation.obs_id",
+      "main_tables": ["spherex.artifact", "spherex.plane"],
+      "join_pattern": "spherex.artifact JOIN spherex.plane ON artifact.planeid = plane.planeid",
       "data_releases": {
         "QR1": "Quick Release 1 — calibración inicial",
         "QR2": "Quick Release 2",

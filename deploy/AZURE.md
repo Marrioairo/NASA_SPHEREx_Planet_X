@@ -20,8 +20,12 @@ az network nsg rule create -g rg-godaemon-prod --nsg-name vm-NASA-web-nsg -n all
 scp -r spherexview <user>@52.246.252.154:~/        # from your computer
 ssh <user>@52.246.252.154
 cd ~/spherexview
-SPHEREX_WRITE_TOKEN='choose-a-secret' sudo -E bash deploy/azure_setup.sh
+sudo BIND=127.0.0.1 bash deploy/azure_setup.sh      # behind nginx; without BIND it listens on every interface
 ```
+
+The write token is created at random and kept in `/etc/spherex-viewer.env` (`sudo cat` it to share it with the team in
+private; never commit it). **To change it**: `sudo rm /etc/spherex-viewer.env` and run the script again. An older version
+of this repository published a token in `deploy/spherex-viewer.service`: a server that used it must change it.
 
 The service restarts on its own after crashes or reboots. Logs: `journalctl -u spherex-viewer -f`.
 Update later: copy the new files over the old ones and run `sudo systemctl restart spherex-viewer`.
@@ -46,11 +50,11 @@ cd ~/spherexview && .venv/bin/python tools/build_benchmarks.py
   `http://localhost:8001/?api=http://52.246.252.154:8001` once; the page remembers it.
   `?api=` (empty) goes back to the local server.
 * **Saving candidates on the public server:** in the browser console, once:
-  `localStorage.setItem('SPHEREx_TOKEN', 'choose-a-secret')`. Without the token, viewing works but
+  `localStorage.setItem('SPHEREx_TOKEN', '<the token>')`. Without the token, viewing works but
   saving, editing and deleting candidates is refused (so strangers can't wipe them).
 
 ## Notes
 
 * Plain `http`: fine for the demo. For `https` put the app behind a reverse proxy (Caddy/nginx) with a domain.
 * The VM needs outbound internet to IRSA (irsa.ipac.caltech.edu) and, for catalogues, ESA/CDS mirrors.
-* One gunicorn worker on purpose: jobs live in memory; 16 threads handle concurrent users and downloads.
+* One gunicorn worker on purpose: jobs live in memory (with 2, half of the progress requests answer "unknown job"); 32 threads handle concurrent users and downloads.

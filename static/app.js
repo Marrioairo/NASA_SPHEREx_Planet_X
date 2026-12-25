@@ -1379,14 +1379,14 @@ async function loadCandidates() {
   renderCandidates();
 }
 function renderCandidates() {
-  $("#cand-presets").innerHTML = S.cands.map((c) => `<button class="cand" data-cand="${c.id}" title="Your candidate (${c.status})">${c.id}</button>`).join("");
+  $("#cand-presets").innerHTML = S.cands.map((c) => `<button class="cand" data-cand="${esc(c.id)}" title="Your candidate (${esc(c.status)})">${esc(c.id)}</button>`).join("");
   $$("#cand-presets button").forEach((b) => b.addEventListener("click", () => openCandidate(b.dataset.cand)));
   const list = $("#cand-list");
   if (!S.cands.length) { list.innerHTML = '<p class="note">No candidates yet. Use Measure on a moving object, then Save candidate.</p>'; return; }
-  list.innerHTML = S.cands.slice().reverse().map((c) => `<div class="candcard" data-id="${c.id}">
-    <h4>${c.id} <span class="st">${c.status}</span></h4>
+  list.innerHTML = S.cands.slice().reverse().map((c) => `<div class="candcard" data-id="${esc(c.id)}">
+    <h4>${esc(c.id)} <span class="st">${esc(c.status)}</span></h4>
     <div class="mono">${sexa(c.ra, c.dec)} · ${(+c.ra).toFixed(5)} ${(+c.dec).toFixed(5)}</div>
-    <div>${c.rate_arcsec_yr != null ? `${c.rate_arcsec_yr}″/yr (${Math.round(c.rate_arcsec_yr * 1000)} mas/yr; μα* ${c.pmra_mas_yr ?? "?"}, μδ ${c.pmdec_mas_yr ?? "?"}) toward PA ${c.pa_deg}° · ${c.sep_arcsec}″ between ${c.date1} and ${c.date2}` : "no motion measured"} · saved ${c.created}</div>
+    <div>${c.rate_arcsec_yr != null ? `${esc(c.rate_arcsec_yr)}″/yr (${Math.round(c.rate_arcsec_yr * 1000)} mas/yr; μα* ${esc(c.pmra_mas_yr ?? "?")}, μδ ${esc(c.pmdec_mas_yr ?? "?")}) toward PA ${esc(c.pa_deg)}° · ${esc(c.sep_arcsec)}″ between ${esc(c.date1)} and ${esc(c.date2)}` : "no motion measured"} · saved ${esc(c.created)}</div>
     <textarea rows="2" placeholder="Notes (what you checked: Gaia, flags, arrays…)"></textarea>
     <div class="row"><button data-act="open">Open</button><button data-act="del">Delete</button></div></div>`).join("");
   list.querySelectorAll(".candcard").forEach((card) => {

@@ -1,5 +1,9 @@
 # 🧠 BRAIN.md — NASA SPHEREx & Planet X Architecture & Memory Matrix
 
+> [!WARNING]
+> **Documento histórico.** Describe el prototipo FastAPI + DuckDB + React, archivado en `archive/legacy_fastapi_react/`
+> porque generaba datos simulados. El producto actual es **Flask (`app.py`, `spherex.py`) + `static/`**: ver `README.md`.
+
 **Mission:** NASA Space Apps Challenge — Planet X and SPHEREx Explorer  
 **System Designation:** `NASA_SPHEREx_Planet_X_Web_Visualizer`  
 **Current Phase:** Production Hardened Release — v1.3.0-hardened  
@@ -73,7 +77,7 @@ Test Suites Certificadas:
 1. **Planeta X / Planeta Nueve:**
    - Objeto hipotético en el cinturón exterior ($300 - 800\text{ AU}$).
    - **Firma espectral:** Prácticamente nulo en el óptico ($<0.9\,\mu\text{m}$), pero con emisión térmica residual medible en longitudes de onda largas de SPHEREx ($4.0 - 5.0\,\mu\text{m}$).
-   - **Firma astrométrica:** Desplazamiento aparente por paralaje de $10 - 20\text{ arcsec}$ entre barridos separados por 6 meses ($2\text{ AU}$ de línea de base de la órbita terrestre).
+   - **Firma astrométrica:** Desplazamiento aparente por paralaje de hasta $\approx 1375\text{ arcsec}$ a 300 AU, $1031$ a 400 AU y $516$ a 800 AU entre barridos separados por 6 meses ($\Delta\theta \approx 206265 \times 2\text{ AU}/d$): de 84 a 224 píxeles de SPHEREx, más que un campo de 4′. Entre visitas separadas 1 año el paralaje se cancela y queda el movimiento orbital ($\approx 57 - 249\text{ arcsec/año}$ en órbita circular).
 2. **Enanas Marrones Frías (Tipo Espectral T e Y):**
    - Temperaturas $< 500\text{ K}$, exhibiendo fuertes bandas de absorción molecular ($\text{CH}_4$ a $1.6\,\mu\text{m}$ y $3.3\,\mu\text{m}$, $\text{H}_2\text{O}$ a $1.4\,\mu\text{m}$ y $1.9\,\mu\text{m}$).
 3. **Objetos Cercanos a la Tierra y Cinturón Principal (Asteroides / Cometas):**

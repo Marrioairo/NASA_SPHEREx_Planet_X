@@ -49,17 +49,17 @@ Manual: `pip install -r requirements.txt && python app.py`.
 
 ### Pre-computed test targets (offline, instant)
 
-`python tools/build_benchmarks.py` (or `build_benchmarks_windows.bat`) downloads the five challenge
-targets once and stores them in `data/benchmarks/<key>.json`. With "use pre-computed" ticked, the
+The five challenge targets are included as real SPHEREx data (DR1 / QR3, downloaded from IRSA on 2026-12-25, detail Standard) in
+`data/benchmarks/<key>.json`. `python tools/build_benchmarks.py` (or `build_benchmarks_windows.bat`) downloads them again. With "use pre-computed" ticked, the
 "Try" buttons then load in milliseconds with no network; **Load** always fetches live data.
 Add `--candidates` to also pre-compute your saved PX-### candidates, `--detail 0` for full detail.
 
 ## Public server (Azure) and remote use
 
 See `deploy/AZURE.md`: open port 8001 in the VM's network security group, then
-`sudo bash deploy/azure_setup.sh` installs the viewer as a service. Any copy of the page can use a remote
-server with `?api=http://<host>:8001` (remembered; `?api=` resets). Set `SPHEREX_WRITE_TOKEN` on public
-servers so only the team can save or delete candidates.
+`sudo bash deploy/azure_setup.sh` installs the viewer as a service and creates a random write token in `/etc/spherex-viewer.env`. Any copy of the page can use a remote
+server with `?api=http://<host>:8001` (remembered; `?api=` resets). `SPHEREX_WRITE_TOKEN` protects
+public servers so only the team can save or delete candidates (without it anyone can); never commit it.
 
 ## Dual stage, measuring motion and candidates
 
@@ -72,7 +72,8 @@ servers so only the team can save or delete candidates.
 * **? Tour**: a bilingual (English/Spanish) guided tour opens on a visitor's first visit (not on shared links or
   embeds) and ends by loading Barnard's Star; replay it with the ? Tour button, or force it with `?tour=1`.
 * **Fine wavelength (102 channels)**: besides the per-array coadds, the server builds one coadd per
-  (visit, spectral channel) — 17 channels per array, assigned from each exposure's wavelength at the target.
+  (visit, spectral channel) — 17 channels per array, assigned from each exposure's wavelength at the target with the
+  official DR1 channel table (`data/spectral_channels.json`).
   Pick any λ range (log-scale sliders) or a preset feature (Paα, water ice, PAH/CH₄, Brα, CO₂/CO ice,
   brown-dwarf 4.4–4.8 µm window); the blink, the false colour (range split in three) and exports use it, and the
   spectrum shades it. Channel coverage differs between visits, so narrow ranges may skip visits (the UI says so).
@@ -83,9 +84,18 @@ servers so only the team can save or delete candidates.
   centroid error, neither end is a static source, and the straight track is confirmed in intermediate visits.
   Each candidate is cross-matched with Gaia DR3 (propagated to the mid epoch): *no Gaia counterpart* (pink),
   *known Gaia mover* (green), *Gaia motion differs* (yellow), *Gaia says static → likely spurious* (grey).
-  Simulations (`node tests/movers_sim.js`): in typical fields 100% of bright/saturated movers, ~90% of
-  WISE 0855-like (1.35 px/yr) and ~70% of faint ones are found, with ~0.03 false candidates per field; in very
-  crowded fields movers passing within ~1.5 px (9″) of another star blend and can be missed.
+  Simulations (`node tests/movers_sim.js <stars> 200`, 6′ fields, 200 per row; "faint" = 12σ, 2 px/yr):
+
+  | Static stars in the field | Bright / saturated | WISE 0855-like (1.35 px/yr) | Faint | False candidates per field |
+  |---|---|---|---|---|
+  | 15 | 100% | 92% | 78% | 0.06 |
+  | 30 | 100% | 84% | 70% | 0.09 |
+  | 80 (crowded) | 99.5% | 66% | 40% | 0.35 |
+
+  Movers passing within ~1.5 px (9″) of another star blend and can be missed.
+  **What it cannot find: a distant planet.** Between visits 6 months apart the parallax of a body at 300–800 AU is
+  1375–516″ (224–84 px), far beyond the 8 px limit and often outside the field; between visits 1 year apart its orbital
+  motion (~57–249″/yr on a circular orbit) is also above it. The finder is meant for nearby, fast stars and brown dwarfs.
 * **Probe**: click any star in the field to get its own spectrum and light curve (aperture photometry in
   every exposure of the loaded field, re-using the cached cutouts; `POST /api/photometry`), with its nearest
   Gaia DR3 match and the target's spectrum as a dashed reference.
@@ -105,6 +115,7 @@ Docker / any PaaS (Render, Railway, Fly.io, Hugging Face Spaces with Docker):
 docker build -t spherex-viewer . && docker run -p 8001:8001 spherex-viewer
 ```
 
+Set `SPHEREX_WRITE_TOKEN` there too, or use `docker-compose.prod.yml`, which requires it and keeps candidates in a volume.
 Keep **one** gunicorn worker (jobs are kept in memory) with many threads.
 
 ## DR1 all-sky cube (AWS S3) — deep image and spectrum without IRSA's search service
@@ -135,9 +146,16 @@ browser ◄── float32 frames + metadata (JSON) ── stretch, stacking, mat
 
 API: `GET /api/job?ra&dec&fov&group=epoch|bin|exposure&bin_days&det=1,2,…` → `{id}`;
 `GET /api/job/<id>` → progress, then result; `GET /api/resolve?q=`; `GET /api/catalog/gaia|allwise|catwise?ra&dec&radius`; `GET /api/jwst?ra&dec&radius` (JWST footprints, CADC TAP `caom2.Plane.position_bounds`, MAST ObsCore as fallback);
-`GET /api/collections?refresh=1`.
+`GET /api/collections?refresh=1`; `GET /healthz` (state of the server and of the SIA circuit breaker).
+
+**Circuit breaker**: when every release fails because IRSA is busy, the server stops asking for 30 s and answers at once with the saved
+searches or the DR1 cube.
+
+`archive/legacy_fastapi_react/` holds the first prototype. It *simulates* its data and is not part of the product.
 
 ## Test offline
+
+`pip install pytest && python -m pytest` runs everything below without network.
 
 `python -m tests.test_synthetic` builds fake SIA results and SPHEREx-like cutouts (a WISE 0855-like
 mover, a static star, a variable) and runs the whole pipeline and API.
